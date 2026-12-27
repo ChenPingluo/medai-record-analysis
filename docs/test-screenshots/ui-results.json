@@ -1,0 +1,50 @@
+{
+  "time": "2026-12-27T06:06:30.023Z",
+  "total": 10,
+  "passed": 10,
+  "failed": 0,
+  "consoleErrors": [],
+  "pageErrors": [],
+  "uiResults": [
+    {
+      "name": "1. 登录页渲染与 dr_zhang 登录跳转工作台",
+      "passed": true
+    },
+    {
+      "name": "2. 工作台 KPI 卡片与 3 个 ECharts 图表渲染",
+      "passed": true
+    },
+    {
+      "name": "3. 患者管理列表脱敏展示与历史病历抽屉",
+      "passed": true
+    },
+    {
+      "name": "4. 病历管理筛选与状态按钮渲染",
+      "passed": true
+    },
+    {
+      "name": "5. 病历编辑与历史版本抽屉 v1/v2 留痕",
+      "passed": true
+    },
+    {
+      "name": "6. 智能分析页：原文高亮、右侧卡片溯源联动、AI 问答抽屉",
+      "passed": true
+    },
+    {
+      "name": "7. 病历复核页：高危未处置提示、QcPanel 与人工修正区",
+      "passed": true
+    },
+    {
+      "name": "8. 历史报告台账页与导出按钮",
+      "passed": true
+    },
+    {
+      "name": "9. 退出并以 admin 登录验证管理端三页面",
+      "passed": true
+    },
+    {
+      "name": "10. dr_li 医生登录无管理菜单且直访 /admin/users 被守卫拦截",
+      "passed": true
+    }
+  ]
+}

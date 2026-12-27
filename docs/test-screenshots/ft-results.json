@@ -1,0 +1,113 @@
+{
+  "time": "2026-12-27T05:57:18.955Z",
+  "total": 15,
+  "passed": 15,
+  "failed": 0,
+  "results": [
+    {
+      "id": "FT-01",
+      "name": "正常登录、错误密码拦截与失败日志",
+      "passed": true,
+      "durationMs": 663,
+      "detail": "正确密码签发 JWT；错误密码返回 401；AOP 失败日志已落库"
+    },
+    {
+      "id": "FT-02",
+      "name": "医生越权访问管理端接口与账号管理安全约束",
+      "passed": true,
+      "durationMs": 271,
+      "detail": "越权管理接口 403、未登录 401；重名 409；自禁 400；禁用登录 403"
+    },
+    {
+      "id": "FT-03",
+      "name": "新建患者隐私脱敏与归属绑定",
+      "passed": true,
+      "durationMs": 101,
+      "detail": "新建患者 ID=104；phone=139****8899；idCard=3210**********1234；creatorId=dr_zhang"
+    },
+    {
+      "id": "FT-04",
+      "name": "医生间数据归属隔离（dr_li 访问 dr_zhang 数据返回 403）",
+      "passed": true,
+      "durationMs": 164,
+      "detail": "dr_li 对他人病历/患者/报告/版本读、改、删均 403；列表完全隔离；管理员可见全部"
+    },
+    {
+      "id": "FT-05",
+      "name": "文档上传解析（TXT/DOCX/PDF）与多版本管理",
+      "passed": true,
+      "durationMs": 472,
+      "detail": "TXT/DOCX/中文PDF 解析成功；空白PDF/.exe 400；v1→v2 留痕且 v1 原文完整；关联病历删除保护 409"
+    },
+    {
+      "id": "FT-06",
+      "name": "仅修改标题不生成冗余版本（versionCreated=false）",
+      "passed": true,
+      "durationMs": 17,
+      "detail": "仅改标题时 versionCreated=false，versionNo 保持 2，版本列表数量不变"
+    },
+    {
+      "id": "FT-07",
+      "name": "DeepSeek 智能分析（Mock）与结构化原文溯源定位",
+      "passed": true,
+      "durationMs": 559,
+      "detail": "报告ID=3003，风险=MEDIUM，来源=MOCK，质控分=92，EXACT 精确定位证据 13 处（偏移 100% 合法）"
+    },
+    {
+      "id": "FT-08",
+      "name": "重复分析 409 二次确认与旧报告 SUPERSEDED",
+      "passed": true,
+      "durationMs": 711,
+      "detail": "confirmed=false 返回 409；confirmed=true 生成新报告 3004，旧报告 3003 变 SUPERSEDED；替代报告复核被 409 拦截"
+    },
+    {
+      "id": "FT-09",
+      "name": "单病历上下文多轮问答、历史持久化与权限隔离",
+      "passed": true,
+      "durationMs": 652,
+      "detail": "结合过敏史回答（提及阿司匹林/青霉素）；刷新回显 4 条消息；越权 403；空提问 400"
+    },
+    {
+      "id": "FT-10",
+      "name": "Mock 模式标记与 REAL 错误 API Key 异常回滚 FAILED",
+      "passed": true,
+      "durationMs": 6534,
+      "detail": "Mock 模式返回 source=MOCK；REAL 错误 Key 返回 code=502（DeepSeek 接口调用失败（HTTP 401），请检查 API Key 或额度），病历状态正确回滚为 FAILED"
+    },
+    {
+      "id": "FT-11",
+      "name": "过敏冲突检出与未处理 HIGH 严重质控缺陷归档拦截（409）",
+      "passed": true,
+      "durationMs": 36,
+      "detail": "拦截成功：code=409，message=\"尚有未处理的严重(HIGH)质控缺陷，请先处置后再归档\"；报告仍为 PENDING_REVIEW"
+    },
+    {
+      "id": "FT-12",
+      "name": "质控处置 + 人工修正 + 复核归档及 AI 原结论保留",
+      "passed": true,
+      "durationMs": 58,
+      "detail": "2 条 HIGH 项处置（CONFIRMED/FIXED）成功；归档后报告与病历均 REVIEWED；revisedStructured 落库且 AI 原结论完整保留"
+    },
+    {
+      "id": "FT-13",
+      "name": "工作台统计实时一致性与医生角色隔离",
+      "passed": true,
+      "durationMs": 9,
+      "detail": "归档后待复核 2→1，已归档 1→2；3 类图表数据结构完整；dr_li 统计严格隔离"
+    },
+    {
+      "id": "FT-14",
+      "name": "AOP 操作与异常日志全链路审计（requestId/耗时/状态）",
+      "passed": true,
+      "durationMs": 6,
+      "detail": "共写入 54 条审计日志，requestId/耗时/状态/异常摘要完整，含 409 拦截 FAIL 记录与分析记录"
+    },
+    {
+      "id": "FT-EXTRA",
+      "name": "附加验证：Prompt 模板管理 + Markdown 报告导出",
+      "passed": true,
+      "durationMs": 50,
+      "detail": "Prompt CRUD/默认设置正常；Markdown 导出成功（含文件名与正文）且越权导出返回 403"
+    }
+  ]
+}

@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智能病历分析系统 —— 交互式前端原型（Spring Boot + DeepSeek）</title>
+  <style>
+    :root {
+      --primary: #1677ff;
+      --primary-light: #e6f4ff;
+      --sidebar-bg: #0f1f38;
+      --sidebar-hover: #1a3357;
+      --canvas-bg: #f4f6f9;
+      --card-bg: #ffffff;
+      --border: #e5eaf3;
+      --text-main: #1f2937;
+      --text-sub: #6b7280;
+      --danger: #cf1322;
+      --danger-bg: #fff1f0;
+      --danger-border: #ffa39e;
+      --warning: #d46b08;
+      --warning-bg: #fff7e6;
+      --warning-border: #ffd591;
+      --success: #389e0d;
+      --success-bg: #f6ffed;
+      --success-border: #b7eb8f;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--canvas-bg); color: var(--text-main); font-size: 14px; }
+    button { cursor: pointer; font-family: inherit; }
+    .hidden { display: none !important; }
+
+    /* Buttons */
+    .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--border); background: #fff; color: var(--text-main); font-size: 13px; transition: all .15s; }
+    .btn:hover { border-color: var(--primary); color: var(--primary); }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn-primary:hover { background: #0958d9; border-color: #0958d9; color: #fff; }
+    .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+    .btn-success { background: var(--success); border-color: var(--success); color: #fff; }
+    .btn-sm { padding: 4px 10px; font-size: 12px; }
+
+    /* Tags */
+    .tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; border: 1px solid transparent; }
+    .tag-high { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-border); }
+    .tag-medium { background: var(--warning-bg); color: var(--warning); border-color: var(--warning-border); }
+    .tag-low { background: var(--success-bg); color: var(--success); border-color: var(--success-border); }
+    .tag-blue { background: var(--primary-light); color: var(--primary); border-color: #91caff; }
+    .tag-gray { background: #f3f4f6; color: #4b5563; border-color: #d1d5db; }
+
+    /* Login View */
+    .login-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #0f1f38 0%, #164e8c 55%, #1677ff 100%); padding: 20px; }
+    .login-box { width: 880px; max-width: 100%; background: #fff; border-radius: 14px; overflow: hidden; display: grid; grid-template-columns: 1.1fr 1fr; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+    .login-left { background: linear-gradient(160deg, #102a4c, #1677ff); color: #fff; padding: 44px 36px; display: flex; flex-direction: column; justify-content: space-between; }
+    .login-left h1 { font-size: 24px; line-height: 1.4; margin-bottom: 12px; }
+    .login-left p { color: rgba(255,255,255,.85); font-size: 13px; line-height: 1.7; }
+    .login-feats { margin-top: 28px; display: grid; gap: 12px; }
+    .login-feat { background: rgba(255,255,255,.12); padding: 10px 14px; border-radius: 8px; font-size: 13px; }
+    .login-right { padding: 44px 36px; }
+    .login-right h2 { font-size: 20px; margin-bottom: 6px; }
+    .form-group { margin-top: 16px; }
+    .form-group label { display: block; font-size: 13px; color: var(--text-sub); margin-bottom: 6px; }
+    .input, select, textarea { width: 100%; padding: 9px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 13px; outline: none; font-family: inherit; }
+    .input:focus, select:focus, textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(22,119,255,.12); }
+
+    /* Main Layout */
+    .app-shell { display: flex; min-height: 100vh; }
+    .sidebar { width: 224px; background: var(--sidebar-bg); color: #cbd5e1; display: flex; flex-direction: column; flex-shrink: 0; }
+    .brand { height: 58px; display: flex; align-items: center; gap: 10px; padding: 0 18px; border-bottom: 1px solid rgba(255,255,255,.08); color: #fff; font-weight: 700; font-size: 15px; }
+    .brand-icon { width: 28px; height: 28px; border-radius: 7px; background: var(--primary); display: grid; place-items: center; font-size: 15px; }
+    .nav-section { padding: 14px 12px 6px; font-size: 11px; color: #64748b; letter-spacing: .5px; }
+    .nav-item { margin: 2px 10px; padding: 10px 12px; border-radius: 7px; cursor: pointer; display: flex; align-items: center; gap: 9px; font-size: 13.5px; transition: all .15s; }
+    .nav-item:hover { background: var(--sidebar-hover); color: #fff; }
+    .nav-item.active { background: var(--primary); color: #fff; font-weight: 500; }
+
+    .main-area { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .topbar { height: 58px; background: #fff; border-bottom: 1px solid var(--border); padding: 0 22px; display: flex; align-items: center; justify-content: space-between; }
+    .topbar-left { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 16px; }
+    .topbar-right { display: flex; align-items: center; gap: 14px; font-size: 13px; }
+    .disclaimer { background: #e6f4ff; border-bottom: 1px solid #bae0ff; color: #0958d9; padding: 7px 22px; font-size: 12.5px; display: flex; align-items: center; gap: 8px; }
+    .content { padding: 18px 22px; flex: 1; overflow-y: auto; }
+
+    /* Cards & Tables */
+    .card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 16px; box-shadow: 0 1px 2px rgba(15,23,42,.03); }
+    .card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+    .card-title { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 16px; }
+    .kpi-card { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; cursor: pointer; transition: transform .15s, border-color .15s; }
+    .kpi-card:hover { transform: translateY(-2px); border-color: var(--primary); }
+    .kpi-label { color: var(--text-sub); font-size: 13px; }
+    .kpi-val { font-size: 28px; font-weight: 700; margin-top: 6px; }
+    .chart-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 16px; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--border); }
+    th { background: #f8fafc; color: #475569; font-weight: 600; }
+    tr:hover td { background: #fafcff; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+    .toolbar-left { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+    /* Analysis & Review Split View */
+    .split-wrap { display: grid; grid-template-columns: 46% 54%; gap: 16px; height: calc(100vh - 185px); min-height: 540px; }
+    .split-pane { background: #fff; border: 1px solid var(--border); border-radius: 10px; display: flex; flex-direction: column; overflow: hidden; }
+    .pane-head { padding: 12px 16px; border-bottom: 1px solid var(--border); background: #f8fafc; display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
+    .pane-body { padding: 16px; overflow-y: auto; flex: 1; }
+    .raw-text { white-space: pre-wrap; line-height: 1.95; font-size: 14px; color: #1e293b; }
+    mark.ev-mark { background: #fff3b0; padding: 2px 3px; border-radius: 3px; color: inherit; transition: all .25s; }
+    mark.ev-mark.ev-active { background: #ffd666; outline: 2px solid #fa8c16; font-weight: 600; box-shadow: 0 0 0 4px rgba(250,140,22,.22); }
+    .ev-item { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; transition: all .15s; cursor: pointer; }
+    .ev-item:hover { border-color: var(--primary); background: #f8fbff; }
+    .ev-item.active { border-color: #fa8c16; background: #fffbe6; }
+    .locate-pill { font-size: 11.5px; color: var(--primary); background: var(--primary-light); padding: 2px 7px; border-radius: 12px; }
+    .unmatched-pill { font-size: 11.5px; color: #6b7280; background: #f3f4f6; padding: 2px 7px; border-radius: 12px; }
+
+    /* Drawer */
+    .drawer-mask { position: fixed; inset: 0; background: rgba(15,23,42,.38); z-index: 90; display: flex; justify-content: flex-end; }
+    .drawer { width: 470px; max-width: 92vw; background: #fff; height: 100%; display: flex; flex-direction: column; box-shadow: -8px 0 30px rgba(0,0,0,.15); }
+    .drawer-head { padding: 16px 18px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 15px; }
+    .drawer-body { padding: 16px 18px; overflow-y: auto; flex: 1; }
+    .chat-msg { margin-bottom: 12px; display: flex; flex-direction: column; }
+    .chat-msg.user { align-items: flex-end; }
+    .chat-bubble { max-width: 88%; padding: 10px 13px; border-radius: 10px; line-height: 1.65; font-size: 13px; white-space: pre-wrap; }
+    .chat-msg.user .chat-bubble { background: var(--primary); color: #fff; }
+    .chat-msg.assistant .chat-bubble { background: #f3f6fa; border: 1px solid var(--border); }
+
+    /* Simple visual bars for prototype charts */
+    .bar-row { display: flex; align-items: center; gap: 10px; margin: 10px 0; font-size: 12.5px; }
+    .bar-track { flex: 1; height: 12px; background: #eef2f7; border-radius: 6px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 6px; }
+    .toast { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); background: #1f2937; color: #fff; padding: 10px 18px; border-radius: 8px; z-index: 200; font-size: 13px; box-shadow: 0 8px 20px rgba(0,0,0,.2); }
+  </style>
+</head>
+<body>
+
+<div id="toast" class="toast hidden"></div>
+
+<!-- ==================== 1. 登录页 ==================== -->
+<div id="loginView" class="login-screen">
+  <div class="login-box">
+    <div class="login-left">
+      <div>
+        <div style="font-size:13px;opacity:.85;margin-bottom:8px;">Spring Boot 3 + DeepSeek API</div>
+        <h1>智能病历分析与质控系统</h1>
+        <p>面向临床辅助阅览与病案质控场景，提供多版本病历管理、大模型结构化提取、原文证据溯源高亮与医生人工复核闭环。</p>
+        <div class="login-feats">
+          <div class="login-feat">✦ 病历版本追踪 + TXT/PDF/DOCX 自动文本解析</div>
+          <div class="login-feat">✦ DeepSeek 结构化抽取 + 点击结论精准高亮原文</div>
+          <div class="login-feat">✦ 规则引擎 + AI 双重病历质控与人工复核归档</div>
+        </div>
+      </div>
+      <div style="font-size:12px;opacity:.75;">扬州大学信息与人工智能学院 2027 届工程项目实践 · 原型演示版</div>
+    </div>
+    <div class="login-right">
+      <h2>账号登录</h2>
+      <p style="color:var(--text-sub);font-size:13px;">点击下方快捷账号体验不同角色视角</p>
+      <div class="form-group">
+        <label>用户名</label>
+        <input id="loginUser" class="input" value="dr_zhang" />
+      </div>
+      <div class="form-group">
+        <label>密码</label>
+        <input id="loginPass" class="input" type="password" value="123456" />
+      </div>
+      <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-sm" onclick="fillLogin('dr_zhang')">医生视角 (dr_zhang)</button>
+        <button class="btn btn-sm" onclick="fillLogin('admin')">管理员视角 (admin)</button>
+      </div>
+      <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:20px;padding:10px;" onclick="doLogin()">登录系统</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 主应用框架 ==================== -->
+<div id="appShell" class="app-shell hidden">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">⚕</div>
+      <span>MedAI 病历分析</span>
+    </div>
+    <div class="nav-section">临床工作流</div>
+    <div class="nav-item active" data-page="workbench" onclick="goPage('workbench')">📊 医生工作台</div>
+    <div class="nav-item" data-page="patients" onclick="goPage('patients')">👤 患者管理</div>
+    <div class="nav-item" data-page="records" onclick="goPage('records')">📋 病历管理</div>
+    <div class="nav-item" data-page="analysis" onclick="goPage('analysis')">✨ 智能分析 (对照)</div>
+    <div class="nav-item" data-page="review" onclick="goPage('review')">🛡 病历质控复核</div>
+    <div class="nav-item" data-page="reports" onclick="goPage('reports')">📑 历史报告</div>
+
+    <div id="adminNavGroup">
+      <div class="nav-section">系统管理 (管理员)</div>
+      <div class="nav-item" data-page="prompts" onclick="goPage('prompts')">🧩 Prompt 模板</div>
+      <div class="nav-item" data-page="users" onclick="goPage('users')">👥 用户管理</div>
+      <div class="nav-item" data-page="logs" onclick="goPage('logs')">🧾 操作与异常日志</div>
+    </div>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span id="pageTitle">医生工作台</span>
+        <span class="tag tag-blue">DeepSeek 实时 / Mock 可切换</span>
+      </div>
+      <div class="topbar-right">
+        <span id="currentUserBadge">👨‍⚕️ 张明远（心血管内科 · 医生）</span>
+        <button class="btn btn-sm" onclick="doLogout()">退出登录</button>
+      </div>
+    </header>
+    <div class="disclaimer">
+      <span>ℹ️</span>
+      <span><strong>医疗 AI 辅助声明：</strong>本系统 DeepSeek 分析结果与质控提示仅供临床辅助参考，不能替代执业医师的最终临床诊断与处方决策。</span>
+    </div>
+
+    <main class="content">
+      <!-- 2. 工作台 -->
+      <section id="page-workbench">
+        <div class="kpi-grid">
+          <div class="kpi-card" onclick="goPage('records')">
+            <div class="kpi-label">待分析病历 (DRAFT)</div>
+            <div class="kpi-val" style="color:var(--primary);">4</div>
+          </div>
+          <div class="kpi-card" onclick="goPage('review')">
+            <div class="kpi-label">待复核病历 (PENDING_REVIEW)</div>
+            <div class="kpi-val" style="color:var(--warning);">6</div>
+          </div>
+          <div class="kpi-card" onclick="goPage('analysis')">
+            <div class="kpi-label">高风险预警病历 (HIGH)</div>
+            <div class="kpi-val" style="color:var(--danger);">5</div>
+          </div>
+          <div class="kpi-card" onclick="goPage('reports')">
+            <div class="kpi-label">已复核归档 (REVIEWED)</div>
+            <div class="kpi-val" style="color:var(--success);">18</div>
+          </div>
+        </div>
+
+        <div class="chart-grid">
+          <div class="card">
+            <div class="card-title" style="margin-bottom:12px;">风险等级分布（ECharts 环形图）</div>
+            <div class="bar-row"><span style="width:52px;">高风险</span><div class="bar-track"><div class="bar-fill" style="width:21%;background:var(--danger);"></div></div><span>5 (21%)</span></div>
+            <div class="bar-row"><span style="width:52px;">中风险</span><div class="bar-track"><div class="bar-fill" style="width:46%;background:var(--warning);"></div></div><span>11 (46%)</span></div>
+            <div class="bar-row"><span style="width:52px;">低风险</span><div class="bar-track"><div class="bar-fill" style="width:33%;background:var(--success);"></div></div><span>8 (33%)</span></div>
+          </div>
+          <div class="card">
+            <div class="card-title" style="margin-bottom:12px;">各科室病历量（ECharts 柱状图）</div>
+            <div class="bar-row"><span style="width:74px;">心血管内科</span><div class="bar-track"><div class="bar-fill" style="width:80%;background:var(--primary);"></div></div><span>12 份</span></div>
+            <div class="bar-row"><span style="width:74px;">呼吸内科</span><div class="bar-track"><div class="bar-fill" style="width:60%;background:#36cfc9;"></div></div><span>9 份</span></div>
+            <div class="bar-row"><span style="width:74px;">消化内科</span><div class="bar-track"><div class="bar-fill" style="width:46%;background:#597ef7;"></div></div><span>7 份</span></div>
+          </div>
+          <div class="card">
+            <div class="card-title" style="margin-bottom:12px;">质控平均得分与分析效率</div>
+            <div style="font-size:32px;font-weight:700;color:var(--primary);margin:10px 0;">86.5 <span style="font-size:14px;color:var(--text-sub);">/ 100 分</span></div>
+            <div style="color:var(--text-sub);font-size:12.5px;line-height:1.7;">近 7 日累计完成 AI 分析 24 次<br/>平均分析耗时 2.4s · 严重质控拦截 3 次</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">待处理与高风险病历</div>
+            <button class="btn btn-primary btn-sm" onclick="goPage('recordEdit')">+ 新建病历</button>
+          </div>
+          <table>
+            <thead><tr><th>病历编号</th><th>病历标题</th><th>患者</th><th>科室</th><th>版本</th><th>风险等级</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr>
+                <td>MR202612270001</td><td>反复胸闷伴胸骨后压榨样疼痛3天</td><td>王建国 (男/62)</td><td>心血管内科</td><td><span class="tag tag-blue">v2</span></td>
+                <td><span class="tag tag-high">高风险</span></td><td><span class="tag tag-medium">待复核</span></td>
+                <td>
+                  <button class="btn btn-sm btn-primary" onclick="goPage('analysis')">查看分析</button>
+                  <button class="btn btn-sm" onclick="goPage('review')">去复核</button>
+                </td>
+              </tr>
+              <tr>
+                <td>MR202612270002</td><td>阵发性心悸伴头晕1周门诊病历</td><td>陈淑芳 (女/48)</td><td>心血管内科</td><td><span class="tag tag-blue">v1</span></td>
+                <td><span class="tag tag-medium">中风险</span></td><td><span class="tag tag-low">已复核归档</span></td>
+                <td><button class="btn btn-sm" onclick="goPage('reports')">历史报告</button></td>
+              </tr>
+              <tr>
+                <td>MR202612270003</td><td>受凉后咳嗽咳黄痰伴喘息4天</td><td>赵志强 (男/35)</td><td>呼吸内科</td><td><span class="tag tag-blue">v1</span></td>
+                <td><span class="tag tag-gray">未分析</span></td><td><span class="tag tag-gray">待分析</span></td>
+                <td><button class="btn btn-sm btn-primary" onclick="toast('已触发 DeepSeek 分析，跳转分析页...');goPage('analysis')">发起分析</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 3. 患者管理 -->
+      <section id="page-patients" class="hidden">
+        <div class="card">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <input class="input" style="width:240px;" placeholder="搜索姓名 / 编号 / 手机号" />
+              <button class="btn">查询</button>
+            </div>
+            <button class="btn btn-primary" onclick="toast('打开新建患者弹窗')">+ 新建患者</button>
+          </div>
+          <table>
+            <thead><tr><th>患者编号</th><th>姓名</th><th>性别/年龄</th><th>手机号（脱敏）</th><th>过敏史</th><th>病历数</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr>
+                <td>PT202612270001</td><td><strong>王建国</strong></td><td>男 / 62岁</td><td>138****8899</td>
+                <td><span class="tag tag-high">青霉素过敏、阿司匹林不耐受</span></td><td>1 份</td>
+                <td>
+                  <button class="btn btn-sm btn-primary" onclick="openDrawer('patientHistoryDrawer')">历史病历</button>
+                  <button class="btn btn-sm" onclick="toast('编辑患者档案')">编辑</button>
+                </td>
+              </tr>
+              <tr>
+                <td>PT202612270002</td><td><strong>陈淑芳</strong></td><td>女 / 48岁</td><td>139****6655</td>
+                <td>无明确过敏史</td><td>1 份</td>
+                <td>
+                  <button class="btn btn-sm btn-primary" onclick="openDrawer('patientHistoryDrawer')">历史病历</button>
+                  <button class="btn btn-sm" onclick="toast('编辑患者档案')">编辑</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 4. 病历管理 -->
+      <section id="page-records" class="hidden">
+        <div class="card">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <input class="input" style="width:200px;" placeholder="病历标题 / 患者姓名" />
+              <select style="width:130px;"><option>全部科室</option><option>心血管内科</option><option>呼吸内科</option></select>
+              <select style="width:130px;"><option>全部状态</option><option>待分析</option><option>待复核</option><option>已归档</option></select>
+              <button class="btn">筛选</button>
+            </div>
+            <button class="btn btn-primary" onclick="goPage('recordEdit')">+ 新建病历</button>
+          </div>
+          <table>
+            <thead><tr><th>病历编号</th><th>标题</th><th>患者</th><th>当前版本</th><th>风险</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr>
+                <td>MR202612270001</td><td>反复胸闷伴胸骨后压榨样疼痛3天</td><td>王建国</td><td><span class="tag tag-blue">v2</span></td>
+                <td><span class="tag tag-high">高风险</span></td><td><span class="tag tag-medium">待复核</span></td><td>2026-12-25 08:30</td>
+                <td>
+                  <button class="btn btn-sm btn-primary" onclick="goPage('analysis')">智能分析</button>
+                  <button class="btn btn-sm" onclick="goPage('review')">复核</button>
+                  <button class="btn btn-sm" onclick="goPage('recordEdit')">编辑</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 5. 病历编辑 -->
+      <section id="page-recordEdit" class="hidden">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">病历录入与版本修订（MR202612270001 · 当前 v2）</div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn btn-sm" onclick="openDrawer('versionDrawer')">🕒 查看历史版本 (2)</button>
+              <button class="btn btn-sm" onclick="goPage('records')">返回列表</button>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px;">
+            <div><label style="font-size:12px;color:var(--text-sub);">关联患者</label><select><option>王建国 (PT202612270001)</option><option>陈淑芳 (PT202612270002)</option></select></div>
+            <div><label style="font-size:12px;color:var(--text-sub);">就诊科室</label><input class="input" value="心血管内科" /></div>
+            <div><label style="font-size:12px;color:var(--text-sub);">就诊类型</label><select><option>急诊 (EMERGENCY)</option><option>门诊 (OUTPATIENT)</option><option>住院 (INPATIENT)</option></select></div>
+            <div><label style="font-size:12px;color:var(--text-sub);">就诊日期</label><input class="input" type="date" value="2026-12-25" /></div>
+          </div>
+          <div style="margin-bottom:12px;">
+            <label style="font-size:12px;color:var(--text-sub);">病历标题</label>
+            <input class="input" value="反复胸闷伴胸骨后压榨样疼痛3天" />
+          </div>
+          <div style="border:1px dashed #91caff;background:#f0f7ff;border-radius:8px;padding:12px 16px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;">
+            <span style="font-size:13px;color:#0958d9;">📄 支持上传 <strong>.txt / .pdf / .docx</strong> 病历文件（≤10MB），服务端自动提取纯文本回填</span>
+            <button class="btn btn-sm btn-primary" onclick="toast('模拟解析成功：已提取 398 字回填至病历原文框')">模拟上传并解析</button>
+          </div>
+          <div style="margin-bottom:12px;">
+            <label style="font-size:12px;color:var(--text-sub);">病历原文内容（保存变更后自动生成 v3 新版本）</label>
+            <textarea id="editRawContent" rows="9"></textarea>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <input class="input" style="width:360px;" placeholder="本次修订说明（如：补充复查心电图结果）" />
+            <div style="display:flex;gap:10px;">
+              <button class="btn" onclick="toast('保存成功：已生成病历新版本 v3')">保存新版本</button>
+              <button class="btn btn-primary" onclick="toast('保存并触发 DeepSeek 智能分析...');goPage('analysis')">保存并立即分析</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. 智能分析页（核心交互：左右对照 + 点击高亮原文 + AI问答抽屉） -->
+      <section id="page-analysis" class="hidden">
+        <div class="toolbar" style="margin-bottom:12px;">
+          <div class="toolbar-left">
+            <strong style="font-size:15px;">反复胸闷伴胸骨后压榨样疼痛3天</strong>
+            <select style="width:125px;" onchange="toast('已切换查看病历版本 ' + this.value)"><option>v2 (最新)</option><option>v1 (历史)</option></select>
+            <span class="tag tag-high">高风险预警</span>
+            <span class="tag tag-medium">待复核</span>
+            <span class="tag tag-blue">来源: REAL · 2.48s</span>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-sm" onclick="toast('二次确认：该版本已有分析报告，传入 confirmed=true 重新分析')">🔄 重新分析</button>
+            <button class="btn btn-sm btn-primary" onclick="openDrawer('chatDrawer')">💬 AI 病历助手</button>
+            <button class="btn btn-sm btn-success" onclick="goPage('review')">🛡 前往质控复核 (72分)</button>
+          </div>
+        </div>
+
+        <div class="split-wrap">
+          <!-- 左栏：原文高亮区 -->
+          <div class="split-pane">
+            <div class="pane-head">
+              <span>📄 病历原文（点击右侧任意证据即可高亮定位）</span>
+              <span class="tag tag-high">过敏史：青霉素 / 阿司匹林不耐受</span>
+            </div>
+            <div class="pane-body">
+              <div id="analysisRawContainer" class="raw-text"></div>
+            </div>
+          </div>
+
+          <!-- 右栏：DeepSeek 结构化结果 -->
+          <div class="split-pane">
+            <div class="pane-head">
+              <span>✨ DeepSeek 结构化分析报告</span>
+              <span style="font-size:12px;color:var(--text-sub);">模型：deepseek-chat</span>
+            </div>
+            <div class="pane-body">
+              <!-- 高风险告警卡 -->
+              <div style="background:var(--danger-bg);border:1px solid var(--danger-border);border-radius:8px;padding:12px 14px;margin-bottom:14px;">
+                <div style="color:var(--danger);font-weight:700;margin-bottom:4px;">⚠ 综合风险等级：高风险（HIGH）</div>
+                <div style="font-size:12.5px;line-height:1.6;">存在典型缺血性胸痛、V1-V4 导联 ST 段抬高及高敏肌钙蛋白显著升高，高度提示急性前壁心肌梗死；且初步计划拟用阿司匹林与既往胃出血史存在严重用药冲突。</div>
+              </div>
+
+              <div style="font-weight:600;margin:10px 0 8px;">1. 关键信息提取与原文溯源（点击下方卡片联动左侧高亮）</div>
+              <div id="evidenceList"></div>
+
+              <div style="font-weight:600;margin:14px 0 8px;">2. 临床辅助建议</div>
+              <div style="background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:12px;font-size:13px;line-height:1.75;">
+                <div><strong>进一步检查：</strong>立即复查 18 导联心电图、动态监测肌钙蛋白、床旁心超、大便潜血。</div>
+                <div style="color:var(--danger);margin-top:4px;"><strong>用药警示：</strong>患者既往服阿司匹林致消化道出血，请评估替代抗血小板方案并联用 PPI 护胃；禁用青霉素类药物。</div>
+                <div style="margin-top:4px;"><strong>随访处置：</strong>立即启动胸痛中心绿色通道评估急诊 PCI。</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. 病历复核页（质控处置 + 人工修正 + 归档） -->
+      <section id="page-review" class="hidden">
+        <div class="toolbar" style="margin-bottom:12px;">
+          <div class="toolbar-left">
+            <strong style="font-size:15px;">病历质控与人工复核 —— MR202612270001 (v2)</strong>
+            <span class="tag tag-high">质控得分：72 分</span>
+            <span id="openHighBadge" class="tag tag-high">未处理严重缺陷：2 项</span>
+          </div>
+          <button class="btn btn-sm" onclick="goPage('analysis')">返回智能分析</button>
+        </div>
+
+        <div class="split-wrap">
+          <div class="split-pane">
+            <div class="pane-head"><span>📄 病历原文对照（点击右侧质控问题联动高亮）</span></div>
+            <div class="pane-body"><div id="reviewRawContainer" class="raw-text"></div></div>
+          </div>
+          <div class="split-pane">
+            <div class="pane-head"><span>🛡 规则 + AI 质控问题清单 & 医生复核归档</span></div>
+            <div class="pane-body">
+              <div id="qcIssueList"></div>
+
+              <div style="border-top:1px solid var(--border);margin-top:16px;padding-top:14px;">
+                <div style="font-weight:600;margin-bottom:8px;">医生人工修正与复核意见</div>
+                <div style="margin-bottom:10px;">
+                  <label style="font-size:12px;color:var(--text-sub);">人工修订最终诊断（选填，不覆盖AI原值）</label>
+                  <input class="input" value="急性前壁ST段抬高型心肌梗死（规避阿司匹林）" />
+                </div>
+                <div style="margin-bottom:12px;">
+                  <label style="font-size:12px;color:var(--text-sub);">医生复核意见（必填）</label>
+                  <textarea id="doctorCommentInput" rows="3" placeholder="请填写临床复核意见...">同意高危急性心梗预警，已撤回阿司匹林医嘱并联系胸痛中心急诊PCI。</textarea>
+                </div>
+                <button class="btn btn-success" style="width:100%;justify-content:center;padding:10px;" onclick="submitReview()">✅ 确认复核并归档 (状态流转为 REVIEWED)</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. 历史报告 -->
+      <section id="page-reports" class="hidden">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">历史分析报告台账</div>
+            <button class="btn btn-sm" onclick="toast('已导出当前报告为 Markdown 文件')">⬇ 导出 Markdown</button>
+          </div>
+          <table>
+            <thead><tr><th>报告ID</th><th>病历标题</th><th>患者</th><th>版本</th><th>来源</th><th>风险</th><th>质控分</th><th>状态</th><th>耗时</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr>
+                <td>#3001</td><td>反复胸闷伴胸骨后压榨样疼痛3天</td><td>王建国</td><td><span class="tag tag-blue">v2</span></td><td><span class="tag tag-blue">REAL</span></td>
+                <td><span class="tag tag-high">高风险</span></td><td><strong>72</strong></td><td><span class="tag tag-medium">待复核</span></td><td>2480ms</td>
+                <td><button class="btn btn-sm btn-primary" onclick="goPage('analysis')">查看</button> <button class="btn btn-sm" onclick="goPage('review')">复核</button></td>
+              </tr>
+              <tr>
+                <td>#3002</td><td>阵发性心悸伴头晕1周门诊病历</td><td>陈淑芳</td><td><span class="tag tag-blue">v1</span></td><td><span class="tag tag-gray">MOCK</span></td>
+                <td><span class="tag tag-medium">中风险</span></td><td><strong>92</strong></td><td><span class="tag tag-low">已归档</span></td><td>1850ms</td>
+                <td><button class="btn btn-sm" onclick="toast('已打开打印预览')">打印 PDF</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 9. Prompt 模板（管理员） -->
+      <section id="page-prompts" class="hidden">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">DeepSeek Prompt 模板配置（仅管理员）</div>
+            <button class="btn btn-primary btn-sm" onclick="toast('Prompt 模板已保存生效')">保存模板配置</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px;">
+            <div><label style="font-size:12px;color:var(--text-sub);">模板名称</label><input class="input" value="通用临床病历智能分析模板 v1" /></div>
+            <div><label style="font-size:12px;color:var(--text-sub);">模型名称</label><input class="input" value="deepseek-chat" /></div>
+            <div><label style="font-size:12px;color:var(--text-sub);">Temperature</label><input class="input" value="0.20" /></div>
+          </div>
+          <textarea rows="8">你是一名严谨的临床病历分析与质控助手。请仔细阅读病历原文，严格输出符合 JSON Schema 的结构化结果，所有 evidenceQuote 必须逐字摘自病历原文，严禁编造...</textarea>
+        </div>
+      </section>
+
+      <!-- 10. 用户管理（管理员） -->
+      <section id="page-users" class="hidden">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">医生与系统账号管理（仅管理员）</div>
+            <button class="btn btn-primary btn-sm" onclick="toast('打开新增医生账号弹窗')">+ 新增医生账号</button>
+          </div>
+          <table>
+            <thead><tr><th>账号</th><th>姓名</th><th>科室</th><th>角色</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr><td>admin</td><td>系统管理员</td><td>信息科</td><td><span class="tag tag-blue">ADMIN</span></td><td><span class="tag tag-low">启用</span></td><td>-</td></tr>
+              <tr><td>dr_zhang</td><td>张明远</td><td>心血管内科</td><td><span class="tag tag-gray">DOCTOR</span></td><td><span class="tag tag-low">启用</span></td><td><button class="btn btn-sm" onclick="toast('已重置密码为 123456')">重置密码</button> <button class="btn btn-sm">禁用</button></td></tr>
+              <tr><td>dr_li</td><td>李静雅</td><td>呼吸内科</td><td><span class="tag tag-gray">DOCTOR</span></td><td><span class="tag tag-low">启用</span></td><td><button class="btn btn-sm" onclick="toast('已重置密码为 123456')">重置密码</button> <button class="btn btn-sm">禁用</button></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 11. 操作与异常日志（管理员） -->
+      <section id="page-logs" class="hidden">
+        <div class="card">
+          <div class="card-title" style="margin-bottom:12px;">Spring AOP 操作与异常日志审计（仅管理员）</div>
+          <table>
+            <thead><tr><th>RequestId</th><th>操作人</th><th>模块</th><th>动作</th><th>路径</th><th>状态</th><th>耗时</th><th>时间</th></tr></thead>
+            <tbody>
+              <tr><td>req-20261226-10000002</td><td>dr_zhang</td><td>病历分析</td><td>发起DeepSeek智能分析</td><td>POST /api/versions/2002/analyses</td><td><span class="tag tag-low">SUCCESS</span></td><td>2480ms</td><td>2026-12-26 16:10</td></tr>
+              <tr><td>req-20261226-10000003</td><td>dr_zhang</td><td>病历复核</td><td>确认复核归档</td><td>POST /api/reports/3002/review</td><td><span class="tag tag-low">SUCCESS</span></td><td>35ms</td><td>2026-12-26 16:30</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- ==================== 抽屉 1：AI 病历问答 ==================== -->
+<div id="chatDrawer" class="drawer-mask hidden" onclick="if(event.target===this)closeDrawer('chatDrawer')">
+  <div class="drawer">
+    <div class="drawer-head">
+      <span>💬 AI 病历助手（已注入当前病历上下文）</span>
+      <button class="btn btn-sm" onclick="closeDrawer('chatDrawer')">关闭</button>
+    </div>
+    <div class="drawer-body" id="chatBody">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;">
+        <button class="btn btn-sm" onclick="sendQuickChat('排查该患者用药禁忌')">⚡ 排查用药禁忌</button>
+        <button class="btn btn-sm" onclick="sendQuickChat('总结最关键的异常检查指标')">⚡ 总结异常指标</button>
+        <button class="btn btn-sm" onclick="sendQuickChat('起草患者家属危重沟通要点')">⚡ 起草沟通要点</button>
+      </div>
+      <div class="chat-msg user"><div class="chat-bubble">该患者既往服阿司匹林致消化道出血，目前怀疑急性心梗需要注意什么？</div></div>
+      <div class="chat-msg assistant"><div class="chat-bubble">【临床辅助参考】需立即评估是否存在活动性出血，由心内科与介入团队权衡替代抗血小板策略并联用 PPI 护胃，同时严格避开青霉素类抗菌药物。</div></div>
+    </div>
+    <div style="padding:12px 16px;border-top:1px solid var(--border);display:flex;gap:8px;">
+      <input id="chatInput" class="input" placeholder="针对本份病历继续提问..." onkeydown="if(event.key==='Enter')sendChat()" />
+      <button class="btn btn-primary" onclick="sendChat()">发送</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 抽屉 2：病历历史版本 ==================== -->
+<div id="versionDrawer" class="drawer-mask hidden" onclick="if(event.target===this)closeDrawer('versionDrawer')">
+  <div class="drawer">
+    <div class="drawer-head"><span>🕒 病历版本历史 (MR202612270001)</span><button class="btn btn-sm" onclick="closeDrawer('versionDrawer')">关闭</button></div>
+    <div class="drawer-body">
+      <div class="ev-item active">
+        <div style="display:flex;justify-content:space-between;"><strong>v2（当前版本）</strong><span class="tag tag-medium">待复核</span></div>
+        <div style="font-size:12px;color:var(--text-sub);margin:6px 0;">修订说明：补充心电图、高敏肌钙蛋白检验及过敏史记录</div>
+        <div style="font-size:12px;">2026-12-25 08:20 · 张明远</div>
+      </div>
+      <div class="ev-item">
+        <div style="display:flex;justify-content:space-between;"><strong>v1（初始版本）</strong><span class="tag tag-gray">未分析</span></div>
+        <div style="font-size:12px;color:var(--text-sub);margin:6px 0;">修订说明：初始急诊录入</div>
+        <div style="font-size:12px;">2026-12-25 07:50 · 张明远</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 抽屉 3：患者历史病历 ==================== -->
+<div id="patientHistoryDrawer" class="drawer-mask hidden" onclick="if(event.target===this)closeDrawer('patientHistoryDrawer')">
+  <div class="drawer">
+    <div class="drawer-head"><span>👤 王建国 —— 历史就诊病历</span><button class="btn btn-sm" onclick="closeDrawer('patientHistoryDrawer')">关闭</button></div>
+    <div class="drawer-body">
+      <div class="ev-item" onclick="closeDrawer('patientHistoryDrawer');goPage('analysis')">
+        <div style="display:flex;justify-content:space-between;"><strong>反复胸闷伴胸骨后压榨样疼痛3天</strong><span class="tag tag-high">高风险</span></div>
+        <div style="font-size:12px;color:var(--text-sub);margin-top:6px;">2026-12-25 · 心血管内科 · 急诊 · v2 · 点击跳转智能分析 →</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const RAW_TEXT = `主诉：反复胸闷伴胸骨后压榨样疼痛3天，加重3小时。
+现病史：患者3天前快走后出现胸骨后闷痛，向左侧肩背部放射，每次持续5-10分钟，休息可稍缓解。今晨5时无明显诱因胸痛剧烈，伴大汗淋漓、恶心，急诊入科。
+既往史：高血压病史10年，平时不规律服药；2型糖尿病6年；吸烟30年，每日20支。
+过敏史：青霉素过敏，既往服用阿司匹林后曾发生消化道出血。
+体格检查：T 36.6℃，P 104次/分，R 22次/分，BP 168/98mmHg，SpO2 94%。神清，痛苦貌，双肺底可闻及少量湿啰音，心率104次/分，律齐，未闻及明显病理性杂音。
+辅助检查：急诊心电图示V1-V4导联ST段弓背向上抬高0.2-0.4mV；高敏肌钙蛋白I(hs-cTnI) 1.85 ng/mL（明显升高）；空腹血糖 11.2 mmol/L。
+初步计划：绝对卧床、吸氧、心电监护，拟予阿司匹林抗血小板并尽快评估急诊冠脉介入治疗。`;
+
+const EVIDENCES = [
+  { key: 'ev1', label: '主诉', value: '反复胸闷伴胸骨后压榨样疼痛3天，加重3小时', quote: '反复胸闷伴胸骨后压榨样疼痛3天，加重3小时', matched: true },
+  { key: 'ev2', label: '核心症状', value: '胸骨后闷痛向左肩背部放射；大汗淋漓、恶心', quote: '胸骨后闷痛，向左侧肩背部放射', matched: true },
+  { key: 'ev3', label: '过敏与不耐受史', value: '青霉素过敏；阿司匹林致消化道出血史', quote: '青霉素过敏，既往服用阿司匹林后曾发生消化道出血', matched: true },
+  { key: 'ev4', label: '疑似诊断（高置信）', value: '急性ST段抬高型心肌梗死（前壁）', quote: 'V1-V4导联ST段弓背向上抬高0.2-0.4mV', matched: true },
+  { key: 'ev5', label: '危急检验指标', value: '高敏肌钙蛋白I 1.85 ng/mL（显著升高）', quote: '高敏肌钙蛋白I(hs-cTnI) 1.85 ng/mL', matched: true },
+  { key: 'ev6', label: '未定位引用示例', value: '模型推测可能合并轻度肾功能异常', quote: '血肌酐升高', matched: false }
+];
+
+const QC_ISSUES = [
+  { id: 4001, source: 'RULE', severity: 'HIGH', title: '疑似过敏/不耐受药物冲突预警', desc: '患者存在阿司匹林致消化道出血史，但初步计划拟予阿司匹林口服，存在严重出血风险！', quote: '拟予阿司匹林抗血小板', status: 'OPEN' },
+  { id: 4002, source: 'AI', severity: 'HIGH', title: '胸痛中心关键时间节点缺失', desc: '高危STEMI病历未明确记录首次医疗接触(FMC)与首份心电图完成时间，建议补充。', quote: 'V1-V4导联ST段弓背向上抬高0.2-0.4mV', status: 'OPEN' },
+  { id: 4003, source: 'AI', severity: 'LOW', title: '危重病情知情沟通记录待完善', desc: '建议补充向患者及家属交代急诊介入治疗风险的签字沟通记录。', quote: '', status: 'OPEN' }
+];
+
+const PAGE_TITLES = {
+  workbench: '医生工作台', patients: '患者档案管理', records: '病历管理',
+  recordEdit: '病历录入与版本修订', analysis: 'DeepSeek 智能分析（原文溯源对照）',
+  review: '病历质控与人工复核', reports: '历史分析报告',
+  prompts: 'Prompt 模板配置', users: '用户账号管理', logs: '操作与异常日志审计'
+};
+
+let currentRole = 'DOCTOR';
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(window._t);
+  window._t = setTimeout(() => el.classList.add('hidden'), 2400);
+}
+
+function fillLogin(u) {
+  document.getElementById('loginUser').value = u;
+  document.getElementById('loginPass').value = '123456';
+}
+
+function doLogin() {
+  const u = document.getElementById('loginUser').value.trim();
+  currentRole = u === 'admin' ? 'ADMIN' : 'DOCTOR';
+  document.getElementById('loginView').classList.add('hidden');
+  document.getElementById('appShell').classList.remove('hidden');
+  document.getElementById('adminNavGroup').classList.toggle('hidden', currentRole !== 'ADMIN');
+  document.getElementById('currentUserBadge').textContent = currentRole === 'ADMIN'
+    ? '🛡️ 系统管理员（信息科 · ADMIN）' : '👨‍⚕️ 张明远（心血管内科 · DOCTOR）';
+  document.getElementById('editRawContent').value = RAW_TEXT;
+  renderAnalysis();
+  renderReview();
+  goPage('workbench');
+  toast('登录成功，欢迎进入智能病历分析系统');
+}
+
+function doLogout() {
+  document.getElementById('appShell').classList.add('hidden');
+  document.getElementById('loginView').classList.remove('hidden');
+}
+
+function goPage(page) {
+  Object.keys(PAGE_TITLES).forEach(k => {
+    const sec = document.getElementById('page-' + k);
+    if (sec) sec.classList.toggle('hidden', k !== page);
+  });
+  document.querySelectorAll('.nav-item').forEach(n => {
+    n.classList.toggle('active', n.dataset.page === page);
+  });
+  document.getElementById('pageTitle').textContent = PAGE_TITLES[page] || '';
+}
+
+function renderHighlightedText(containerId, items, activeQuote) {
+  const box = document.getElementById(containerId);
+  box.innerHTML = '';
+  const ranges = [];
+  items.forEach(it => {
+    if (!it.quote) return;
+    const idx = RAW_TEXT.indexOf(it.quote);
+    if (idx >= 0) ranges.push({ start: idx, end: idx + it.quote.length, quote: it.quote });
+  });
+  ranges.sort((a, b) => a.start - b.start);
+  const merged = [];
+  for (const r of ranges) {
+    if (!merged.length || r.start >= merged[merged.length - 1].end) merged.push(r);
+  }
+  let cursor = 0;
+  let activeEl = null;
+  merged.forEach(r => {
+    if (r.start > cursor) box.appendChild(document.createTextNode(RAW_TEXT.slice(cursor, r.start)));
+    const mark = document.createElement('mark');
+    mark.className = 'ev-mark' + (r.quote === activeQuote ? ' ev-active' : '');
+    mark.textContent = RAW_TEXT.slice(r.start, r.end);
+    if (r.quote === activeQuote) activeEl = mark;
+    box.appendChild(mark);
+    cursor = r.end;
+  });
+  if (cursor < RAW_TEXT.length) box.appendChild(document.createTextNode(RAW_TEXT.slice(cursor)));
+  if (activeEl) activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function renderAnalysis(activeKey = 'ev4') {
+  const activeItem = EVIDENCES.find(e => e.key === activeKey && e.matched);
+  renderHighlightedText('analysisRawContainer', EVIDENCES.filter(e => e.matched), activeItem ? activeItem.quote : '');
+  const list = document.getElementById('evidenceList');
+  list.innerHTML = '';
+  EVIDENCES.forEach(ev => {
+    const div = document.createElement('div');
+    div.className = 'ev-item' + (ev.key === activeKey ? ' active' : '');
+    div.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+        <strong>${ev.label}</strong>
+        ${ev.matched ? '<span class="locate-pill">📍 点击定位原文</span>' : '<span class="unmatched-pill">未定位到原文（请人工核实）</span>'}
+      </div>
+      <div style="font-size:13px;">${ev.value}</div>
+    `;
+    div.onclick = () => {
+      if (!ev.matched) { toast('该条目未在原文中找到匹配片段，请医生人工核实'); return; }
+      renderAnalysis(ev.key);
+    };
+    list.appendChild(div);
+  });
+}
+
+function renderReview(activeQuote = '拟予阿司匹林抗血小板') {
+  renderHighlightedText('reviewRawContainer', QC_ISSUES.filter(q => q.quote), activeQuote);
+  const openHigh = QC_ISSUES.filter(q => q.severity === 'HIGH' && q.status === 'OPEN').length;
+  const badge = document.getElementById('openHighBadge');
+  badge.textContent = openHigh > 0 ? `未处理严重缺陷：${openHigh} 项` : '严重缺陷已全部处置';
+  badge.className = 'tag ' + (openHigh > 0 ? 'tag-high' : 'tag-low');
+
+  const list = document.getElementById('qcIssueList');
+  list.innerHTML = '';
+  QC_ISSUES.forEach(q => {
+    const div = document.createElement('div');
+    div.className = 'ev-item';
+    const sevTag = q.severity === 'HIGH' ? '<span class="tag tag-high">严重 HIGH</span>' : '<span class="tag tag-gray">一般 LOW</span>';
+    const srcTag = q.source === 'RULE' ? '<span class="tag tag-blue">规则引擎</span>' : '<span class="tag tag-medium">AI 质控</span>';
+    const stTag = q.status === 'OPEN' ? '<span class="tag tag-medium">待处理</span>' : `<span class="tag tag-low">${q.status}</span>`;
+    div.innerHTML = `
+      <div style="display:flex;justify-content:space-between;gap:6px;margin-bottom:6px;">
+        <div>${sevTag} ${srcTag} <strong>${q.title}</strong></div>
+        ${stTag}
+      </div>
+      <div style="font-size:12.5px;color:var(--text-sub);line-height:1.6;margin-bottom:8px;">${q.desc}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        ${q.quote ? `<button class="btn btn-sm" onclick="event.stopPropagation();renderReview('${q.quote}')">📍 高亮原文</button>` : ''}
+        <button class="btn btn-sm btn-primary" onclick="event.stopPropagation();handleQc(${q.id},'CONFIRMED')">确认问题</button>
+        <button class="btn btn-sm btn-success" onclick="event.stopPropagation();handleQc(${q.id},'FIXED')">标记已修订</button>
+        <button class="btn btn-sm" onclick="event.stopPropagation();handleQc(${q.id},'IGNORED')">忽略</button>
+      </div>
+    `;
+    list.appendChild(div);
+  });
+}
+
+function handleQc(id, status) {
+  const item = QC_ISSUES.find(q => q.id === id);
+  if (item) { item.status = status; renderReview(item.quote); toast('质控状态已更新为 ' + status); }
+}
+
+function submitReview() {
+  const openHigh = QC_ISSUES.filter(q => q.severity === 'HIGH' && q.status === 'OPEN').length;
+  if (openHigh > 0) {
+    toast('拦截：尚有 ' + openHigh + ' 项严重(HIGH)质控缺陷未处置，请先处置后再归档！');
+    return;
+  }
+  toast('🎉 复核归档成功！报告与病历状态已流转为 REVIEWED');
+  goPage('reports');
+}
+
+function openDrawer(id) { document.getElementById(id).classList.remove('hidden'); }
+function closeDrawer(id) { document.getElementById(id).classList.add('hidden'); }
+function sendQuickChat(q) { document.getElementById('chatInput').value = q; sendChat(); }
+function sendChat() {
+  const input = document.getElementById('chatInput');
+  const q = input.value.trim();
+  if (!q) return;
+  const body = document.getElementById('chatBody');
+  body.innerHTML += `<div class="chat-msg user"><div class="chat-bubble">${q}</div></div>`;
+  input.value = '';
+  setTimeout(() => {
+    body.innerHTML += `<div class="chat-msg assistant"><div class="chat-bubble">【AI 病历助手回复】已结合王建国(v2)病历原文分析：针对“${q}”，核心要点包括：(1) 规避青霉素及阿司匹林既往出血史；(2) 重点追踪 V1-V4 ST 段及 hs-cTnI 1.85 ng/mL 动态变化；(3) 及时完成胸痛中心知情沟通。（仅供参考）</div></div>`;
+    body.scrollTop = body.scrollHeight;
+  }, 300);
+}
+</script>
+</body>
+</html>

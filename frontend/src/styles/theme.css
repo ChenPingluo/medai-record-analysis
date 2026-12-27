@@ -1,0 +1,225 @@
+/* ==========================================================================
+ * 全站医疗蓝白主题变量与通用样式（严格对齐 docs/06 §1.1）
+ * ========================================================================== */
+:root {
+  /* 品牌与布局色 */
+  --primary-color: #1677ff;
+  --primary-hover: #4096ff;
+  --primary-light: #e6f4ff;
+  --sidebar-bg: #0f1f38;
+  --sidebar-active-bg: #1677ff;
+  --sidebar-text-color: rgba(255, 255, 255, 0.78);
+  --canvas-bg: #f4f6f9;
+  --card-bg: #ffffff;
+  --card-radius: 10px;
+  --card-shadow: 0 2px 8px rgba(15, 31, 56, 0.06);
+  --header-height: 56px;
+  --sidebar-width: 220px;
+
+  /* 文字与边框色 */
+  --text-main: #1f2d3d;
+  --text-secondary: #5c6b7f;
+  --text-muted: #8c9bad;
+  --border-color: #e8ecf2;
+
+  /* 风险与语义色（文字 / 浅背景 / 边框） */
+  --danger-color: #cf1322;
+  --danger-bg: #fff1f0;
+  --danger-border: #ffa39e;
+  --warning-color: #d46b08;
+  --warning-bg: #fff7e6;
+  --warning-border: #ffd591;
+  --success-color: #389e0d;
+  --success-bg: #f6ffed;
+  --success-border: #b7eb8f;
+
+  /* 原文证据高亮色 */
+  --evidence-bg: #fff3b0;
+  --evidence-active-bg: #ffd666;
+  --evidence-active-border: #fa8c16;
+
+  /* 同步 Element Plus 主题主色 */
+  --el-color-primary: #1677ff;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
+  font-size: 14px;
+  color: var(--text-main);
+  background-color: var(--canvas-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+a {
+  color: var(--primary-color);
+  text-decoration: none;
+}
+
+/* 通用白色圆角卡片 */
+.page-card,
+.med-card {
+  background: var(--card-bg);
+  border-radius: var(--card-radius);
+  box-shadow: var(--card-shadow);
+  padding: 18px 20px;
+  margin-bottom: 16px;
+}
+
+.page-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.page-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-main);
+  margin: 0;
+}
+
+/* 左右对照分栏（智能分析页、病历复核页共用，黄金比例 46% : 54%） */
+.split-layout {
+  display: flex;
+  gap: 16px;
+  align-items: stretch;
+  height: calc(100vh - 190px);
+  min-height: 420px;
+}
+
+.split-left {
+  flex: 0 0 46%;
+  min-width: 0;
+  overflow-y: auto;
+  background: var(--card-bg);
+  border-radius: var(--card-radius);
+  box-shadow: var(--card-shadow);
+  padding: 16px 18px;
+}
+
+.split-right {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  background: transparent;
+}
+
+/* 原文证据标记样式：普通证据浅黄底，当前聚焦证据黄橙底 + 2px 橙色脉冲边框 */
+.evidence-mark {
+  background-color: var(--evidence-bg);
+  border: 2px solid transparent;
+  border-radius: 4px;
+  padding: 0 2px;
+  margin: 0 -2px;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+  word-break: break-all;
+}
+
+.evidence-mark:hover {
+  background-color: #ffe97a;
+}
+
+.evidence-mark.active {
+  background-color: var(--evidence-active-bg);
+  border: 2px solid var(--evidence-active-border);
+  animation: evidence-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes evidence-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(250, 140, 22, 0.45);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(250, 140, 22, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(250, 140, 22, 0);
+  }
+}
+
+/* 未定位证据标签 */
+.unmatched-tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  color: #8c8c8c;
+  background: #f5f5f5;
+  border: 1px solid #e0e0e0;
+  border-radius: 4px;
+  padding: 1px 8px;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+ * 打印样式：隐藏侧边栏/顶栏/按钮等非报告元素，输出干净白底报告
+ * ========================================================================== */
+@media print {
+  html,
+  body,
+  #app {
+    background: #ffffff !important;
+    color: #000000 !important;
+    height: auto !important;
+  }
+
+  .layout-aside,
+  .layout-header,
+  .sidebar,
+  .top-header,
+  .no-print,
+  .print-hidden,
+  .el-message,
+  .el-message-box__wrapper,
+  .el-overlay,
+  .el-drawer,
+  button,
+  .el-button {
+    display: none !important;
+  }
+
+  .layout-body-container,
+  .main-content,
+  .el-main {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  .page-card,
+  .med-card,
+  .split-left,
+  .print-block {
+    box-shadow: none !important;
+    border: 1px solid #d9d9d9 !important;
+    margin-bottom: 12px !important;
+    break-inside: avoid;
+  }
+
+  .split-layout {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
+  .evidence-mark {
+    background-color: #fff3b0 !important;
+    border-color: transparent !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
