@@ -263,7 +263,7 @@
         show-icon
         :closable="false"
         style="margin-bottom: 12px"
-        :title="`您打开编辑时的基准版本为 v${form.currentVersionNo || 1}，服务端当前最新版本已更新为 v${conflictLatest?.currentVersionNo ?? '-'}。为避免覆盖他人/其他标签页的新内容，本次保存未生效。`"
+        :title="conflictMessage"
       />
       <div v-if="conflictLatest" class="conflict-diff-grid">
         <div class="conflict-pane latest">
@@ -272,7 +272,7 @@
             <el-button link type="primary" size="small" @click="copyLatestContent">复制最新正文</el-button>
           </div>
           <div class="conflict-meta">
-            标题：{{ conflictLatest.title || '-' }} ｜ 科室：{{ conflictLatest.department || '-' }} ｜ 就诊日期：{{ conflictLatest.visitDate || '-' }}
+            标题：{{ conflictLatest.title || '-' }} ｜ 科室：{{ conflictLatest.department || '-' }} ｜ 类型：{{ visitTypeLabels[conflictLatest.visitType] || conflictLatest.visitType }} ｜ 就诊日期：{{ conflictLatest.visitDate || '-' }}
           </div>
           <pre class="conflict-pre">{{ conflictLatest.rawContent || '' }}</pre>
         </div>
@@ -281,7 +281,7 @@
             <span>本页未提交内容（基于 v{{ form.currentVersionNo || 1 }}）</span>
           </div>
           <div class="conflict-meta">
-            标题：{{ form.title || '-' }} ｜ 科室：{{ form.department || '-' }} ｜ 就诊日期：{{ form.visitDate || '-' }}
+            标题：{{ form.title || '-' }} ｜ 科室：{{ form.department || '-' }} ｜ 类型：{{ visitTypeLabels[form.visitType] || form.visitType }} ｜ 就诊日期：{{ form.visitDate || '-' }}
           </div>
           <pre class="conflict-pre">{{ form.rawContent || '' }}</pre>
         </div>
@@ -368,6 +368,15 @@ const activeVersion = ref(null)
 // 编辑并发冲突对比弹窗状态（N01 / N05）
 const conflictDialogVisible = ref(false)
 const conflictLatest = ref(null)
+const visitTypeLabels = { OUTPATIENT: '门诊', INPATIENT: '住院', EMERGENCY: '急诊' }
+const conflictMessage = computed(() => {
+  const latest = conflictLatest.value
+  if (!latest) return '病历已更新，请核对最新内容。'
+  if (latest.currentVersionId === form.currentVersionId) {
+    return '病历基础信息已变更，正文版本未变化。本次未保存，请对比两侧信息后再提交。'
+  }
+  return `正文已从 v${form.currentVersionNo} 更新至 v${latest.currentVersionNo}。本次未保存，请核对最新正文并合并改动。`
+})
 const baseSnapshot = reactive({
   department: '',
   visitType: 'OUTPATIENT',

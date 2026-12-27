@@ -1,6 +1,12 @@
 package com.medai.dto.record;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.JsonDeserializer;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import jakarta.validation.constraints.NotBlank;
+import java.io.IOException;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
@@ -59,17 +65,33 @@ public class UpdateRecordReq implements Serializable {
      */
     @NotNull(message = "缺少编辑基准版本ID（expectedVersionId）")
     @Positive(message = "编辑基准版本ID必须为正整数")
+    @JsonDeserialize(using = VersionIdDeserializer.class)
     private Long expectedVersionId;
 
-    /** 编辑基准科室（可选，与正文未变时的纯元数据并发冲突校验配合使用） */
+    /** 只接受 JSON 整数，避免 Jackson 在校验前将小数截断为已有版本号。 */
+    public static final class VersionIdDeserializer extends JsonDeserializer<Long> {
+        @Override
+        public Long deserialize(JsonParser parser, DeserializationContext context) throws IOException {
+            if (!parser.hasToken(JsonToken.VALUE_NUMBER_INT)) {
+                return context.reportInputMismatch(Long.class, "expectedVersionId 必须为整数");
+            }
+            return parser.getLongValue();
+        }
+    }
+
+    /** 编辑基准科室（必填） */
+    @NotBlank(message = "缺少原始科室")
     private String expectedDepartment;
 
-    /** 编辑基准就诊类型（可选） */
+    /** 编辑基准就诊类型（必填） */
+    @NotBlank(message = "缺少原始就诊类型")
     private String expectedVisitType;
 
-    /** 编辑基准就诊日期（可选） */
+    /** 编辑基准就诊日期（必填） */
+    @NotNull(message = "缺少原始就诊日期")
     private LocalDate expectedVisitDate;
 
-    /** 编辑基准标题（可选） */
+    /** 编辑基准标题（必填） */
+    @NotBlank(message = "缺少原始标题")
     private String expectedTitle;
 }

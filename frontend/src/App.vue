@@ -1,7 +1,10 @@
 <template>
-  <router-view />
+  <ElConfigProvider :locale="zhCn">
+    <router-view />
+  </ElConfigProvider>
 </template>
 
 <script setup>
-// 根组件：仅承载路由出口，全局布局由各路由下的 MainLayout 统一提供
+import { ElConfigProvider } from 'element-plus'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
 </script>

@@ -167,7 +167,7 @@
 - `GET /api/records/{id}`：获取病历详情（包含患者基础信息、当前版本原文与元信息、最新报告摘要）。
 - `PUT /api/records/{id}`：修改病历并生成新版本。
   - 请求体：`{ "department", "visitType", "visitDate", "title", "rawContent", "sourceType", "fileName", "changeNote", "expectedVersionId", "expectedDepartment", "expectedVisitType", "expectedVisitDate", "expectedTitle" }`（新建病历无需 `expected*` 字段）。
-  - **并发编辑冲突规则**：`expectedVersionId` 为**必填正整数**（打开编辑页时的 `currentVersionId`），缺失或非正整数返回 **`400`**；服务端加行锁后比对 `expectedVersionId` 与数据库 `current_version_id`，若传入 `expectedDepartment` / `expectedVisitType` / `expectedVisitDate` / `expectedTitle` 则同步比对元数据快照，任一不一致均返回 **`409`**，不创建新版本、不静默覆盖。
+  - **并发编辑冲突规则**：`expectedVersionId` 为**必填正整数**（打开编辑页时的 `currentVersionId`），仅接受 JSON 整数，缺失、小数、字符串或非正整数返回 **`400`**；服务端加行锁后比对 `expectedVersionId` 与数据库 `current_version_id`，同时要求提交打开页面时的 `expectedDepartment` / `expectedVisitType` / `expectedVisitDate` / `expectedTitle` 完整快照（缺项或空值返回 `400`），逐项比对，任一不一致均返回 **`409`**，不创建新版本、不静默覆盖。
   - **版本规则**：计算新 `rawContent` 的 SHA-256，与当前最新版本的 `contentHash` 对比：
     - 若文本发生变化：新增 `version_no = current_version_no + 1` 的版本记录，更新 `medical_record.current_version_id`、`current_version_no`，**显式清空 `latest_report_id = NULL`、`latest_risk_level = NULL`**，将病历状态置回 `DRAFT`，并将该病历下**未归档的 `PENDING_REVIEW` 报告标记为 `SUPERSEDED`**（保留已归档 `REVIEWED` 报告）；
     - 若文本未变化：仅更新标题/科室等元数据，不生成新版本，也不改变当前状态与报告指针。
@@ -192,7 +192,7 @@
   - `templateId` 可选，为空时自动使用默认启用模板；
   - **仅支持分析病历当前最新版本**：若 `versionId != medical_record.current_version_id`，返回 **`409: 仅支持对病历当前最新版本发起分析，请切换至最新版本`**；分析完成或失败回写均校验 `current_version_id` 与 `ANALYZING` 状态，防止迟到响应覆盖新版本。
   - `confirmed`：默认 `false`。若该 `versionId` 已存在 `PENDING_REVIEW` 或 `REVIEWED` 报告且 `confirmed=false`，返回 **`409: 该版本已存在分析报告，是否确认重新分析？`**，前端弹确认框后带 `confirmed=true` 重新提交。
-- **状态变化**：`medical_record.status`: `DRAFT/FAILED/PENDING_REVIEW` → `ANALYZING` → 成功变为 `PENDING_REVIEW`（旧报告标为 `SUPERSEDED`）或失败变为 `FAILED`。
+- **状态变化**：`medical_record.status`: `DRAFT/FAILED/PENDING_REVIEW` → `ANALYZING` → 成功变为 `PENDING_REVIEW`（仅将旧的待复核报告标为 `SUPERSEDED`，保留 `REVIEWED` 归档状态和复核内容）或失败变为 `FAILED`。
 - **脱敏预览接口**：`GET /api/versions/{versionId}/model-input-preview?templateId=`（校验归属权），返回即将外发模型的脱敏 User Message、脱敏项明细、生效模型名与配置来源（`TEMPLATE`/`ENV`/`DEFAULT`）。
 - **成功响应**：
 ```json

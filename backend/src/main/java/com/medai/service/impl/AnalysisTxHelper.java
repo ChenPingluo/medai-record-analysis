@@ -135,7 +135,7 @@ public class AnalysisTxHelper {
     }
 
     /**
-     * 短事务 B：校验版本未变且仍处 ANALYZING 后，旧报告置 SUPERSEDED、保存新报告、调用质控公共服务、更新病历状态为 PENDING_REVIEW。
+     * 短事务 B：校验版本未变且仍处 ANALYZING 后，旧待复核报告置 SUPERSEDED、保存新报告、调用质控公共服务、更新病历状态为 PENDING_REVIEW。
      *
      * @param ctx         短事务 A 返回的分析上下文
      * @param aiResult    DeepSeek 调用结果（含来源与模型名）
@@ -159,10 +159,10 @@ public class AnalysisTxHelper {
                     "病历版本或状态已变更，本次分析结果已丢弃，请基于最新版本重新分析");
         }
 
-        // 1. 校验通过后，再将同一病历下旧报告置为已被替代
+        // 1. 校验通过后，再将同一病历下旧待复核报告置为已替代，保留已归档报告
         analysisReportMapper.update(null, new UpdateWrapper<AnalysisReport>()
                 .eq("record_id", recordId)
-                .ne("status", "SUPERSEDED")
+                .eq("status", "PENDING_REVIEW")
                 .set("status", "SUPERSEDED")
                 .set("updated_at", LocalDateTime.now()));
 

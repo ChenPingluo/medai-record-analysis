@@ -305,10 +305,14 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
                     "病历已被其他页面或操作更新（当前最新版本已变更），请先对比最新正文后再保存");
         }
         // 纯元数据快照并发校验（N05）：打开页后若其他页面修改了科室/类型/日期/标题，同样返回 409 阻止静默覆盖
-        if ((req.getExpectedDepartment() != null && !Objects.equals(req.getExpectedDepartment().trim(), record.getDepartment()))
-                || (req.getExpectedVisitType() != null && !Objects.equals(req.getExpectedVisitType().trim(), record.getVisitType()))
-                || (req.getExpectedVisitDate() != null && !Objects.equals(req.getExpectedVisitDate(), record.getVisitDate()))
-                || (req.getExpectedTitle() != null && !Objects.equals(req.getExpectedTitle().trim(), record.getTitle()))) {
+        if (!StringUtils.hasText(req.getExpectedDepartment()) || !StringUtils.hasText(req.getExpectedVisitType())
+                || req.getExpectedVisitDate() == null || !StringUtils.hasText(req.getExpectedTitle())) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "请提交打开编辑页时的完整病历基础信息");
+        }
+        if (!Objects.equals(req.getExpectedDepartment().trim(), record.getDepartment())
+                || !Objects.equals(req.getExpectedVisitType().trim(), record.getVisitType())
+                || !Objects.equals(req.getExpectedVisitDate(), record.getVisitDate())
+                || !Objects.equals(req.getExpectedTitle().trim(), record.getTitle())) {
             throw new BusinessException(ErrorCode.CONFLICT,
                     "病历已被其他页面或操作更新（病历基础信息已变更），请先对比最新内容后再保存");
         }

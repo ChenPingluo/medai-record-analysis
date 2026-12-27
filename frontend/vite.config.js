@@ -10,10 +10,11 @@ export default defineConfig({
         // 按依赖域拆分缓存友好的公共 chunk，减小入口主包体积
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined
-          if (id.includes('/echarts/') || id.includes('/zrender/')) return 'echarts'
+          if (/\/(lodash-es|@floating-ui|@popperjs|dayjs|async-validator)\//.test(id)) return 'ui-utils'
+          if (id.includes('/zrender/')) return 'zrender'
+          if (id.includes('/echarts/')) return 'echarts'
           if (id.includes('/@element-plus/icons-vue/')) return 'element-icons'
-          if (id.includes('/element-plus/')) return 'element-plus'
-          if (id.includes('/vue/') || id.includes('/vue-router/') || id.includes('/pinia/')) return 'vue-vendor'
+          if (/\/node_modules\/(vue|@vue|vue-router|pinia)\//.test(id)) return 'vue-vendor'
           if (id.includes('/axios/')) return 'axios'
           return undefined
         }

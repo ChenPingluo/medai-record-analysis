@@ -131,7 +131,7 @@ class VersionConsistencyServiceTest {
         req.setTitle("虚构新版本");
         req.setRawContent("新正文：主诉头痛三天。");
         req.setSourceType("MANUAL");
-        req.setExpectedVersionId(2002L);
+        setBaseline(req, existing);
 
         UpdateRecordVO vo = service.updateRecord(1001L, req);
         assertTrue(vo.getVersionCreated());
@@ -247,7 +247,10 @@ class VersionConsistencyServiceTest {
         staleMeta.setVisitDate(LocalDate.of(2026, 12, 27));
         staleMeta.setTitle("乙标题");
         staleMeta.setRawContent("原始正文");
-        staleMeta.setExpectedVersionId(2004L);
+        setBaseline(staleMeta, latest);
+        staleMeta.setExpectedTitle(null);
+        assertEquals(400, assertThrows(BusinessException.class,
+                () -> service.updateRecord(1003L, staleMeta)).getCode());
         staleMeta.setExpectedTitle("旧原标题");
         BusinessException exMeta = assertThrows(BusinessException.class, () -> service.updateRecord(1003L, staleMeta));
         assertEquals(409, exMeta.getCode());
@@ -260,7 +263,7 @@ class VersionConsistencyServiceTest {
         sameBody.setVisitDate(LocalDate.of(2026, 12, 27));
         sameBody.setTitle("新标题");
         sameBody.setRawContent("原始正文");
-        sameBody.setExpectedVersionId(2004L);
+        setBaseline(sameBody, latest);
         sameBody.setExpectedTitle("测试病历1003");
         UpdateRecordVO vo = service.updateRecord(1003L, sameBody);
         assertFalse(vo.getVersionCreated());
@@ -338,7 +341,7 @@ class VersionConsistencyServiceTest {
         req.setTitle("并发修订");
         req.setRawContent("并发新正文");
         req.setSourceType("MANUAL");
-        req.setExpectedVersionId(2002L);
+        setBaseline(req, existing);
 
         BusinessException ex = assertThrows(BusinessException.class, () -> service.updateRecord(1001L, req));
         assertEquals(409, ex.getCode());
@@ -622,6 +625,8 @@ class VersionConsistencyServiceTest {
         r.setPatientId(101L);
         r.setDoctorId(doctorId);
         r.setDepartment("心内科");
+        r.setVisitType("OUTPATIENT");
+        r.setVisitDate(LocalDate.of(2026, 12, 27));
         r.setTitle("测试病历" + id);
         r.setCurrentVersionId(curVerId);
         r.setCurrentVersionNo(curVerNo);
@@ -653,5 +658,22 @@ class VersionConsistencyServiceTest {
         a.setQcSummaryScore(qcScore);
         a.setCreatedAt(LocalDateTime.now());
         return a;
+    }
+
+    private void setBaseline(UpdateRecordReq req, MedicalRecord record) {
+        req.setExpectedVersionId(record.getCurrentVersionId());
+        req.setExpectedDepartment(record.getDepartment());
+        req.setExpectedVisitType(record.getVisitType());
+        req.setExpectedVisitDate(record.getVisitDate());
+        req.setExpectedTitle(record.getTitle());
+    }
+
+    @Test
+    void editVersionIdMustBeAnIntegerBeforeBinding() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        assertEquals(2002L, mapper.readValue("{\"expectedVersionId\":2002}", UpdateRecordReq.class)
+                .getExpectedVersionId());
+        assertThrows(com.fasterxml.jackson.databind.JsonMappingException.class,
+                () -> mapper.readValue("{\"expectedVersionId\":2002.9}", UpdateRecordReq.class));
     }
 }
