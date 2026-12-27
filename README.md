@@ -2,7 +2,15 @@
 
 > 教学演示项目，仅使用虚构病历。预设账号和密码公开，仅限本机演示。请勿连接真实患者数据或直接部署到公网。
 
-![工作台演示](docs/test-screenshots/02-工作台-医生视图.png)
+**[浏览 36 张实机截图](docs/demo-gallery/README.md) · [下载完整图册 ZIP](https://github.com/ChenPingluo/medai-record-analysis/raw/main/docs/MedAI-gallery.zip)**
+
+解压后打开 `demo-gallery/index.html` 即可离线浏览、按模块筛选和用方向键翻页。截图使用教学模拟数据和 Mock 模式。
+
+![医生工作台](docs/demo-gallery/02-医生工作台.png)
+
+| 原文证据高亮 | 质控拦截 | 编辑冲突对比 |
+| --- | --- | --- |
+| ![原文证据高亮](docs/demo-gallery/09-原文证据高亮.png) | ![质控拦截](docs/demo-gallery/15-严重质控拦截.png) | ![编辑冲突](docs/demo-gallery/23-正文冲突对比.png) |
 
 > 扬州大学信息与人工智能学院 2027 届毕业生工程项目实践（选题 28）  
 > **团队规模**：4 人并行协作（成员 A / B / C / D）｜**研发周期**：10 天敏捷交付
