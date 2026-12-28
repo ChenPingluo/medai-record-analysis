@@ -16,6 +16,13 @@
   --header-height: 56px;
   --sidebar-width: 220px;
 
+  /* 后台管理中心深靛主题变量 */
+  --admin-sidebar-bg: #161b2e;
+  --admin-sidebar-active-bg: #4f46e5;
+  --admin-accent: #4f46e5;
+  --admin-accent-hover: #6366f1;
+  --admin-accent-light: #eef2ff;
+
   /* 文字与边框色 */
   --text-main: #1f2d3d;
   --text-secondary: #5c6b7f;

@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.medai.common.constant.RecordStatusEnum;
 import com.medai.common.constant.ReportStatusEnum;
+import com.medai.common.constant.RoleEnum;
 import com.medai.common.constant.VersionSourceEnum;
 import com.medai.common.constant.VisitTypeEnum;
 import com.medai.common.context.UserContext;
@@ -32,10 +33,18 @@ import com.medai.mapper.MedicalRecordVersionMapper;
 import com.medai.mapper.PatientInfoMapper;
 import com.medai.mapper.SysUserMapper;
 import com.medai.service.MedicalRecordService;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -43,10 +52,13 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 /**
@@ -54,9 +66,11 @@ import java.util.stream.Collectors;
  *
  * <p>核心规则：
  * 1. 数据归属隔离：非管理员仅可操作 doctor_id 等于本人的病历，越权抛 403；
- * 2. 版本去重：基于原文 SHA-256 判断是否生成新版本，文本未变不递增版本号也不改病历状态；
- * 3. 原文不可变：每次原文修订均新增 medical_record_version 行，历史版本完整保留。</p>
+ * 2. 管理员代录规则：管理员为医生患者代录病历时，校验患者归属为启用医生后沿用该医生作为主管医生，版本作者保留为当前操作人；
+ * 3. 版本去重：基于原文 SHA-256 判断是否生成新版本，文本未变不递增版本号也不改病历状态；
+ * 4. 原文不可变：每次原文修订均新增 medical_record_version 行，历史版本完整保留。</p>
  */
+@Slf4j
 @Service
 public class MedicalRecordServiceImpl implements MedicalRecordService {
 
@@ -66,20 +80,23 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
     private static final String DEFAULT_INIT_NOTE = "初始录入";
     /** 日常修订默认说明 */
     private static final String DEFAULT_CHANGE_NOTE = "日常修订";
+    /** 并发新建病历触发编号唯一索引冲突时的最大新事务重试次数 */
+    private static final int MAX_NO_CONFLICT_RETRIES = 6;
 
     private final MedicalRecordMapper medicalRecordMapper;
     private final MedicalRecordVersionMapper versionMapper;
     private final PatientInfoMapper patientInfoMapper;
     private final SysUserMapper sysUserMapper;
     private final AnalysisReportMapper analysisReportMapper;
+    private final TransactionTemplate requiresNewTxTemplate;
 
     /**
-     * 构造病历业务实现类。
+     * 构造病历业务实现类（兼容单元测试无事务管理器构造）。
      *
-     * @param medicalRecordMapper 病历主表 Mapper
-     * @param versionMapper       病历版本 Mapper
-     * @param patientInfoMapper   患者 Mapper（只读关联组装患者姓名/性别/年龄）
-     * @param sysUserMapper       用户 Mapper（只读关联组装医生姓名）
+     * @param medicalRecordMapper  病历主表 Mapper
+     * @param versionMapper        病历版本 Mapper
+     * @param patientInfoMapper    患者 Mapper（只读关联组装患者姓名/性别/年龄）
+     * @param sysUserMapper        用户 Mapper（只读关联组装医生姓名）
      * @param analysisReportMapper 分析报告 Mapper（只读关联判断版本报告）
      */
     public MedicalRecordServiceImpl(MedicalRecordMapper medicalRecordMapper,
@@ -87,11 +104,31 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
                                     PatientInfoMapper patientInfoMapper,
                                     SysUserMapper sysUserMapper,
                                     AnalysisReportMapper analysisReportMapper) {
+        this(medicalRecordMapper, versionMapper, patientInfoMapper, sysUserMapper, analysisReportMapper, null);
+    }
+
+    /**
+     * 构造病历业务实现类（注入事务管理器以支持编号唯一键冲突时的新事务重试）。
+     */
+    @Autowired
+    public MedicalRecordServiceImpl(MedicalRecordMapper medicalRecordMapper,
+                                    MedicalRecordVersionMapper versionMapper,
+                                    PatientInfoMapper patientInfoMapper,
+                                    SysUserMapper sysUserMapper,
+                                    AnalysisReportMapper analysisReportMapper,
+                                    @Nullable PlatformTransactionManager transactionManager) {
         this.medicalRecordMapper = medicalRecordMapper;
         this.versionMapper = versionMapper;
         this.patientInfoMapper = patientInfoMapper;
         this.sysUserMapper = sysUserMapper;
         this.analysisReportMapper = analysisReportMapper;
+        if (transactionManager != null) {
+            TransactionTemplate tx = new TransactionTemplate(transactionManager);
+            tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.requiresNewTxTemplate = tx;
+        } else {
+            this.requiresNewTxTemplate = null;
+        }
     }
 
     /**
@@ -154,28 +191,110 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
 
     /**
      * {@inheritDoc}
+     *
+     * <p>并发新建病历若命中病历编号唯一索引（uk_record_no）冲突，通过 REQUIRES_NEW 新事务开启新快照重读已提交编号并有界重试。
+     * 管理员代录时，沿用患者当前归属的启用医生作为主管医生，版本作者仍记录为实际操作人。</p>
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public CreateRecordVO createRecord(CreateRecordReq req) {
+        Set<String> attemptedNos = new HashSet<>();
+        for (int attempt = 1; attempt <= MAX_NO_CONFLICT_RETRIES; attempt++) {
+            try {
+                if (requiresNewTxTemplate != null) {
+                    return requiresNewTxTemplate.execute(status -> doCreateRecord(req, attemptedNos));
+                }
+                return doCreateRecord(req, attemptedNos);
+            } catch (RuntimeException ex) {
+                if (!isRecordNoDuplicateKey(ex)) {
+                    throw ex;
+                }
+                log.debug("并发建病历命中编号唯一键冲突，准备新事务重试: attempt={}/{}", attempt, MAX_NO_CONFLICT_RETRIES);
+                if (attempt == MAX_NO_CONFLICT_RETRIES) {
+                    throw new BusinessException(ErrorCode.CONFLICT, "系统繁忙，病历编号生成冲突，请稍后重试");
+                }
+            }
+        }
+        throw new BusinessException(ErrorCode.CONFLICT, "系统繁忙，病历编号生成冲突，请稍后重试");
+    }
+
+    /** 单次新事务内严格按「sys_user(升序) → patient_info → medical_record」锁序完成代录校验与建档。 */
+    private CreateRecordVO doCreateRecord(CreateRecordReq req, Set<String> attemptedNos) {
         Long currentUserId = UserContext.getUserId();
-        // 校验患者存在且当前医生有权为其建档
-        PatientInfo patient = patientInfoMapper.selectById(req.getPatientId());
+        if (currentUserId == null) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED, "登录已过期或未登录");
+        }
+        if (req.getPatientId() == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "患者不存在");
+        }
+
+        // 无锁预读患者以定位其归属医生 ID，保证后续 sys_user 行锁按主键升序获取，杜绝与交接/停用互锁
+        PatientInfo prePatient = patientInfoMapper.selectById(req.getPatientId());
+        TreeSet<Long> userIdsToLock = new TreeSet<>();
+        userIdsToLock.add(currentUserId);
+        if (prePatient != null && prePatient.getCreatorId() != null) {
+            userIdsToLock.add(prePatient.getCreatorId());
+        }
+
+        Map<Long, SysUser> lockedUserMap = new HashMap<>();
+        if (userIdsToLock.size() == 1) {
+            SysUser single = sysUserMapper.selectByIdForUpdate(currentUserId);
+            if (single != null && single.getId() != null) {
+                lockedUserMap.put(single.getId(), single);
+            }
+        } else {
+            List<SysUser> lockedUsers = sysUserMapper.selectListByIdsForUpdate(new ArrayList<>(userIdsToLock));
+            if (lockedUsers != null) {
+                for (SysUser u : lockedUsers) {
+                    if (u != null && u.getId() != null) {
+                        lockedUserMap.put(u.getId(), u);
+                    }
+                }
+            }
+        }
+
+        SysUser dbUser = lockedUserMap.get(currentUserId);
+        if (dbUser == null || (dbUser.getStatus() != null && dbUser.getStatus() == 0)) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED, "账号已被禁用或不存在，请重新登录");
+        }
+
+        PatientInfo patient = patientInfoMapper.selectByIdForUpdate(req.getPatientId());
         if (patient == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "患者不存在");
         }
-        if (!UserContext.isAdmin() && !Objects.equals(patient.getCreatorId(), currentUserId)) {
-            throw new BusinessException(ErrorCode.FORBIDDEN, "无权访问该患者档案");
+
+        Long assignedDoctorId;
+        if (!isAdmin(dbUser)) {
+            if (!Objects.equals(patient.getCreatorId(), currentUserId)) {
+                throw new BusinessException(ErrorCode.FORBIDDEN, "无权访问该患者档案");
+            }
+            assignedDoctorId = currentUserId;
+        } else {
+            // 管理员代录规则（F01）：必须沿用患者当前归属的合格启用医生作为主管人，防止制造跨医生归属冲突
+            Long ownerId = patient.getCreatorId();
+            if (ownerId == null || !lockedUserMap.containsKey(ownerId)) {
+                throw new BusinessException(ErrorCode.CONFLICT, "患者归属在提交期间发生变化，请刷新后重试");
+            }
+            SysUser patientOwner = lockedUserMap.get(ownerId);
+            if (patientOwner == null
+                    || !RoleEnum.DOCTOR.name().equals(patientOwner.getRole())
+                    || patientOwner.getStatus() == null
+                    || patientOwner.getStatus() != 1) {
+                throw new BusinessException(ErrorCode.CONFLICT,
+                        "该患者当前归属非启用状态的医生，无法代录病历，请先调整患者归属");
+            }
+            assignedDoctorId = patientOwner.getId();
         }
 
         String visitType = StringUtils.hasText(req.getVisitType()) ? req.getVisitType() : VisitTypeEnum.OUTPATIENT.name();
         String sourceType = normalizeSourceType(req.getSourceType());
+        String recordNo = generateRecordNo(attemptedNos);
+        attemptedNos.add(recordNo);
 
         // 1. 先插入病历主表拿到自增主键
         MedicalRecord record = new MedicalRecord();
-        record.setRecordNo(generateRecordNo());
+        record.setRecordNo(recordNo);
         record.setPatientId(req.getPatientId());
-        record.setDoctorId(currentUserId);
+        record.setDoctorId(assignedDoctorId);
         record.setDepartment(req.getDepartment().trim());
         record.setVisitType(visitType);
         record.setVisitDate(req.getVisitDate());
@@ -185,7 +304,7 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
         record.setDeleted(0);
         medicalRecordMapper.insert(record);
 
-        // 2. 插入 v1 版本原文与哈希
+        // 2. 插入 v1 版本原文与哈希（版本作者严格记录为实际操作人）
         MedicalRecordVersion version = new MedicalRecordVersion();
         version.setRecordId(record.getId());
         version.setVersionNo(1);
@@ -272,29 +391,34 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "缺少有效的编辑基准版本ID（expectedVersionId）");
         }
 
-        // 归属权先校验（未通过直接 404/403，不抢锁）
-        getAndCheckRecord(id);
-        // 行级加锁串行化修订/分析/复核操作，避免并发产生孤立版本或覆盖分析状态
+        // 预读定位 patientId（无锁，仅用于确定严格加锁顺序；最终存在性与归属以锁后重读为准）
+        MedicalRecord preview = id == null ? null : medicalRecordMapper.selectById(id);
+        if (preview == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "病历不存在");
+        }
+        Long previewPatientId = preview.getPatientId();
+
+        // 严格锁顺序：sys_user → patient_info → medical_record
+        Long currentUserId = UserContext.getUserId();
+        SysUser dbUser = lockAndVerifyActiveUser(currentUserId);
+        PatientInfo patient = previewPatientId == null ? null : patientInfoMapper.selectByIdForUpdate(previewPatientId);
         MedicalRecord record = medicalRecordMapper.selectByIdForUpdate(id);
         if (record == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "病历不存在");
         }
-        checkRecordOwnership(record);
+        if (!Objects.equals(record.getPatientId(), previewPatientId)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "病历关联患者已变更，请刷新后重试");
+        }
+        checkRecordOwnership(record, dbUser, currentUserId);
+        if (patient == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "患者不存在");
+        }
         // 分析中状态禁止编辑，避免并发覆盖正在解析的原文
         if (RecordStatusEnum.ANALYZING.name().equals(record.getStatus())) {
             throw new BusinessException(ErrorCode.CONFLICT, "病历正在分析中，请稍后再编辑");
         }
 
-        MedicalRecordVersion currentVersion = findCurrentVersion(record);
-        if (currentVersion == null) {
-            throw new BusinessException(ErrorCode.NOT_FOUND, "病历当前版本不存在");
-        }
-
-        // 基于实际存储原文计算哈希，避免历史/种子占位摘要导致正文未改误建新版本（N03）
-        String newHash = HashUtil.sha256(req.getRawContent());
-        String oldHash = currentVersion.getRawContent() != null
-                ? HashUtil.sha256(currentVersion.getRawContent())
-                : currentVersion.getContentHash();
+        // 先基于锁后最新记录校验版本与元数据快照（避免预读快照在并发新增版本时误判版本 404）
         String department = req.getDepartment().trim();
         String visitType = StringUtils.hasText(req.getVisitType()) ? req.getVisitType() : VisitTypeEnum.OUTPATIENT.name();
         Long expectedVersionId = record.getCurrentVersionId();
@@ -316,6 +440,17 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
             throw new BusinessException(ErrorCode.CONFLICT,
                     "病历已被其他页面或操作更新（病历基础信息已变更），请先对比最新内容后再保存");
         }
+
+        MedicalRecordVersion currentVersion = findCurrentVersion(record);
+        if (currentVersion == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "病历当前版本不存在");
+        }
+
+        // 基于实际存储原文计算哈希，避免历史/种子占位摘要导致正文未改误建新版本（N03）
+        String newHash = HashUtil.sha256(req.getRawContent());
+        String oldHash = currentVersion.getRawContent() != null
+                ? HashUtil.sha256(currentVersion.getRawContent())
+                : currentVersion.getContentHash();
 
         // 分支一：原文哈希未变化——只更新元数据，不新建版本、不改变病历状态（FT-06）
         if (newHash.equals(oldHash)) {
@@ -347,7 +482,7 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
         newVersion.setSourceType(sourceType);
         newVersion.setFileName(trimToNull(req.getFileName()));
         newVersion.setChangeNote(StringUtils.hasText(req.getChangeNote()) ? req.getChangeNote().trim() : DEFAULT_CHANGE_NOTE);
-        newVersion.setCreatedBy(UserContext.getUserId());
+        newVersion.setCreatedBy(currentUserId);
         versionMapper.insert(newVersion);
 
         LambdaUpdateWrapper<MedicalRecord> updateWrapper = Wrappers.lambdaUpdate(MedicalRecord.class)
@@ -393,7 +528,31 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteRecord(Long id) {
-        getAndCheckRecord(id);
+        // 预读定位 patientId（无锁，仅用于确定严格加锁顺序）
+        MedicalRecord preview = id == null ? null : medicalRecordMapper.selectById(id);
+        if (preview == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "病历不存在");
+        }
+        Long previewPatientId = preview.getPatientId();
+
+        // 严格锁顺序：sys_user → patient_info → medical_record
+        Long currentUserId = UserContext.getUserId();
+        SysUser dbUser = lockAndVerifyActiveUser(currentUserId);
+        if (previewPatientId != null) {
+            patientInfoMapper.selectByIdForUpdate(previewPatientId);
+        }
+        MedicalRecord record = medicalRecordMapper.selectByIdForUpdate(id);
+        if (record == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "病历不存在");
+        }
+        if (!Objects.equals(record.getPatientId(), previewPatientId)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "病历关联患者已变更，请刷新后重试");
+        }
+        checkRecordOwnership(record, dbUser, currentUserId);
+        // 分析中病历禁止删除，防止破坏在途分析状态与回收站恢复一致性
+        if (RecordStatusEnum.ANALYZING.name().equals(record.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "病历正在分析中，请稍后再删除");
+        }
         medicalRecordMapper.deleteById(id);
     }
 
@@ -461,6 +620,33 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
         }
         checkRecordOwnership(record);
         return record;
+    }
+
+    /**
+     * 锁定并核验当前登录用户仍存在且处于启用状态（status = 1）。
+     */
+    private SysUser lockAndVerifyActiveUser(Long currentUserId) {
+        SysUser dbUser = currentUserId == null ? null : sysUserMapper.selectByIdForUpdate(currentUserId);
+        if (dbUser == null || !Integer.valueOf(1).equals(dbUser.getStatus())) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED, "账号已被禁用或不存在，请重新登录");
+        }
+        return dbUser;
+    }
+
+    /**
+     * 判断锁后数据库用户实体是否为管理员。
+     */
+    private boolean isAdmin(SysUser dbUser) {
+        return RoleEnum.ADMIN.name().equals(dbUser.getRole());
+    }
+
+    /**
+     * 基于锁后数据库用户角色校验病历归属权（避免依赖可能过期的 ThreadLocal 角色）。
+     */
+    private void checkRecordOwnership(MedicalRecord record, SysUser dbUser, Long currentUserId) {
+        if (!isAdmin(dbUser) && !Objects.equals(record.getDoctorId(), currentUserId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "无权访问该数据");
+        }
     }
 
     /**
@@ -608,32 +794,71 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
         throw new BusinessException(ErrorCode.BAD_REQUEST, "来源类型取值不合法");
     }
 
-    /** 生成唯一病历编号：MR + yyyyMMdd + 4位序号（synchronized 防并发重号）。 */
-    private synchronized String generateRecordNo() {
+    /** 生成唯一病历编号：MR + yyyyMMdd + 4位序号（绕过逻辑删除查全表含已删记录，并跳过本请求已冲突编号）。 */
+    private String generateRecordNo(Set<String> attemptedNos) {
         String prefix = "MR" + LocalDate.now().format(DAY_FORMATTER);
-        List<MedicalRecord> existing = medicalRecordMapper.selectList(
-                Wrappers.lambdaQuery(MedicalRecord.class)
-                        .select(MedicalRecord::getRecordNo)
-                        .likeRight(MedicalRecord::getRecordNo, prefix));
+        List<String> existing = medicalRecordMapper.selectRawRecordNosByPrefix(prefix);
+        Set<String> usedNos = new HashSet<>(attemptedNos);
         int maxSeq = 0;
-        for (MedicalRecord item : existing) {
-            String no = item.getRecordNo();
-            if (no != null && no.startsWith(prefix)) {
-                try {
-                    maxSeq = Math.max(maxSeq, Integer.parseInt(no.substring(prefix.length())));
-                } catch (NumberFormatException ignored) {
-                    // 非纯数字后缀忽略
+        if (existing != null) {
+            for (String no : existing) {
+                if (no == null) {
+                    continue;
                 }
+                usedNos.add(no);
+                maxSeq = updateMaxSeq(maxSeq, prefix, no);
             }
+        }
+        for (String no : attemptedNos) {
+            maxSeq = updateMaxSeq(maxSeq, prefix, no);
         }
         int seq = maxSeq + 1;
         String candidate = prefix + String.format("%04d", seq);
-        while (medicalRecordMapper.selectCount(
-                Wrappers.lambdaQuery(MedicalRecord.class).eq(MedicalRecord::getRecordNo, candidate)) > 0) {
+        while (usedNos.contains(candidate)) {
             seq++;
             candidate = prefix + String.format("%04d", seq);
         }
         return candidate;
+    }
+
+    private int updateMaxSeq(int currentMax, String prefix, String no) {
+        if (no != null && no.startsWith(prefix)) {
+            try {
+                return Math.max(currentMax, Integer.parseInt(no.substring(prefix.length())));
+            } catch (NumberFormatException ignored) {
+                // 非纯数字后缀忽略
+            }
+        }
+        return currentMax;
+    }
+
+    /** 判断异常是否仅为病历编号唯一索引（uk_record_no）冲突。 */
+    static boolean isRecordNoDuplicateKey(Throwable ex) {
+        boolean duplicate = false;
+        boolean matchedKey = false;
+        Throwable cur = ex;
+        int depth = 0;
+        while (cur != null && depth < 12) {
+            if (cur instanceof DuplicateKeyException) {
+                duplicate = true;
+            }
+            if (cur instanceof SQLException sqlEx && sqlEx.getErrorCode() == 1062) {
+                duplicate = true;
+            }
+            String msg = cur.getMessage();
+            if (msg != null) {
+                String lower = msg.toLowerCase(Locale.ROOT);
+                if (lower.contains("duplicate entry")) {
+                    duplicate = true;
+                }
+                if (lower.contains("uk_record_no") || lower.contains("record_no")) {
+                    matchedKey = true;
+                }
+            }
+            cur = cur.getCause();
+            depth++;
+        }
+        return duplicate && matchedKey;
     }
 
     /** 页码归一化（最小 1）。 */

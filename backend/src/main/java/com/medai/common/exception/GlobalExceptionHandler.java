@@ -4,6 +4,7 @@ import com.medai.common.context.LoginUser;
 import com.medai.common.context.UserContext;
 import com.medai.common.result.ErrorCode;
 import com.medai.common.result.Result;
+import com.medai.common.util.LogErrorSanitizer;
 import com.medai.entity.SysOperationLog;
 import com.medai.mapper.SysOperationLogMapper;
 import jakarta.servlet.http.HttpServletRequest;
@@ -49,15 +50,17 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * 处理业务异常（直接透传业务码与业务提示）；对未被 AOP 覆盖的 403 越权拦截补写审计日志。
+     * 处理业务异常（直接透传业务码、提示与可选结构化冲突数据）；对未被 AOP 覆盖的 403 越权拦截补写审计日志。
      */
     @ExceptionHandler(BusinessException.class)
-    public Result<Void> handleBusinessException(BusinessException e) {
+    public Result<Object> handleBusinessException(BusinessException e) {
         log.warn("业务异常 [code={}]: {} (requestId={})", e.getCode(), e.getMessage(), MDC.get("requestId"));
         if (e.getCode() == ErrorCode.FORBIDDEN) {
             recordForbiddenAudit(e.getMessage());
         }
-        return Result.fail(e.getCode(), e.getMessage());
+        return e.getData() != null
+                ? Result.fail(e.getCode(), e.getMessage(), e.getData())
+                : Result.fail(e.getCode(), e.getMessage());
     }
 
     /** 将未经过 @OperationLog 切面的 403 越权访问记录到 sys_operation_log，满足安全审计闭环。 */
@@ -102,7 +105,9 @@ public class GlobalExceptionHandler {
             Object startAttr = request.getAttribute("__REQ_START_MS__");
             long costMs = startAttr instanceof Long start ? Math.max(0, System.currentTimeMillis() - start) : 0L;
             entity.setCostMs((int) Math.min(Integer.MAX_VALUE, costMs));
-            entity.setErrorMsg(truncate(reason != null ? reason : "无权访问该数据", 1000));
+            String safeReason = LogErrorSanitizer.summarizeBusinessResult(
+                    ErrorCode.FORBIDDEN, reason != null ? reason : "无权访问该数据", entity.getRequestId());
+            entity.setErrorMsg(truncate(safeReason, 1000));
             entity.setCreatedAt(LocalDateTime.now());
             SysOperationLogMapper mapper = logMapperProvider.getIfAvailable();
             if (mapper != null) {

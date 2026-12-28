@@ -54,6 +54,7 @@ com.medai
 - `requestId` 由公共 `RequestIdFilter` 自动生成并注入 `MDC` 与 `Result`，开发者调用 `Result.ok(data)` / `Result.fail(code, msg)` 即可自动带上 `requestId`。
 - 统一状态码：`200` 成功、`400` 参数校验失败、`401` 未登录/Token 过期、`403` 无权限/数据越权、`404` 资源不存在、`409` 状态冲突（如重复分析未确认）、`500` 系统错误、`502` DeepSeek 调用异常、`504` DeepSeek 超时。
 - 统一分页响应 `PageResult<T>`：`{ "list": [], "total": 0, "pageNum": 1, "pageSize": 10 }`。
+- **下载成功二进制例外**：Excel 导出接口（`GET /api/admin/logs/export`、`GET /api/admin/reports/qc-summary/export`）在成功时直接返回 `.xlsx` 二进制流（`Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`、UTF-8 `Content-Disposition`），并在响应头携带 `X-Request-Id`；文件生成成功后再提交响应头，任何鉴权/参数/业务/系统失败仍统一返回 `Result<T>` JSON。
 
 ### 3.3 统一鉴权与数据归属隔离
 - **获取当前用户**：统一使用 `UserContext.getUserId()`、`UserContext.getUsername()`、`UserContext.getRole()`、`UserContext.isAdmin()`，禁止私自解析 Header。
@@ -80,7 +81,7 @@ com.medai
 
 | 成员 | 负责模块 | 独占后端文件范围 | 独占前端文件范围 | 禁止修改范围 |
 | :--- | :--- | :--- | :--- | :--- |
-| **A** | 系统基础与权限管理 | `Auth*`, `User*`, `Log*`, `Dashboard*` (基础汇总), `common/*`, `config/*` | `views/Login.vue`, `views/UserManage.vue`, `views/LogManage.vue`, `layout/*`, `stores/auth.js`, `router/*` | B/C/D 专属业务文件 |
+| **A** | 系统基础与权限管理 | `Auth*`, `User*`, `Log*`, `Dashboard*` (基础汇总), `Admin*` (总控台/回收站/数据交接/Excel导出), `common/*`, `config/*` | `views/Login.vue`, `views/UserManage.vue`, `views/LogManage.vue`, `views/AdminDashboard.vue`, `views/AdminRecycleBin.vue`, `components/TopUserMenu.vue`, `layout/*`, `stores/auth.js`, `router/*`, `api/admin.js`, `utils/download.js` | B/C/D 专属业务文件（仅按方案协作联动锁与删除保护） |
 | **B** | 患者与病历管理 | `Patient*`, `MedicalRecord*`, `RecordVersion*`, `FileParseService*` | `views/PatientManage.vue`, `views/RecordManage.vue`, `views/RecordEdit.vue`, `api/patient.js`, `api/record.js` | `analysis*`, `qc*`, `chat*`, `user*` |
 | **C** | DeepSeek 智能分析 | `PromptTemplate*`, `Analysis*` (生成与查询), `DeepSeekClient*`, `EvidenceMatcher*`, `AiChat*` | `views/RecordAnalysis.vue` (左原文+右分析+AI问答), `views/PromptManage.vue`, `api/analysis.js`, `api/chat.js`, `api/prompt.js` | `patient*`, `review*`, `qc*`, `user*` |
 | **D** | 病历质控与人工复核 | `QcIssue*`, `QcRuleEngine*`, `Review*`, `ReportHistory*`, `Stats*` | `views/Workbench.vue`, `views/RecordReview.vue`, `views/ReportHistory.vue`, `components/QcPanel.vue`, `api/review.js`, `api/stats.js` | `patient*`, `DeepSeekClient*`, `user*` |

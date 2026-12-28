@@ -8,15 +8,19 @@ import com.medai.common.exception.BusinessException;
 import com.medai.common.result.ErrorCode;
 import com.medai.common.result.PageResult;
 import com.medai.common.util.DesensitizeUtil;
+import com.medai.dto.admin.vo.AdminConflictVO;
 import com.medai.dto.auth.UserInfoVO;
 import com.medai.dto.user.CreateUserReq;
 import com.medai.dto.user.UpdateUserReq;
 import com.medai.dto.user.UpdateUserStatusReq;
 import com.medai.dto.user.UserQueryReq;
 import com.medai.entity.SysUser;
+import com.medai.mapper.MedicalRecordMapper;
+import com.medai.mapper.PatientInfoMapper;
 import com.medai.mapper.SysUserMapper;
 import com.medai.service.UserService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,15 +45,24 @@ public class UserServiceImpl implements UserService {
     private static final String INITIAL_PASSWORD = "123456";
 
     private final SysUserMapper sysUserMapper;
+    private final PatientInfoMapper patientInfoMapper;
+    private final MedicalRecordMapper medicalRecordMapper;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     /**
-     * 构造用户管理服务实现。
+     * 构造用户管理服务实现（注入患者与病历 Mapper 用于角色变更前核对在用归属数据）。
      *
-     * @param sysUserMapper 系统用户 Mapper
+     * @param sysUserMapper       系统用户 Mapper
+     * @param patientInfoMapper   患者档案 Mapper
+     * @param medicalRecordMapper 病历主表 Mapper
      */
-    public UserServiceImpl(SysUserMapper sysUserMapper) {
+    @Autowired
+    public UserServiceImpl(SysUserMapper sysUserMapper,
+                           PatientInfoMapper patientInfoMapper,
+                           MedicalRecordMapper medicalRecordMapper) {
         this.sysUserMapper = sysUserMapper;
+        this.patientInfoMapper = patientInfoMapper;
+        this.medicalRecordMapper = medicalRecordMapper;
     }
 
     /**
@@ -121,12 +134,13 @@ public class UserServiceImpl implements UserService {
     }
 
     /**
-     * 修改用户资料：更新姓名、科室、职称、手机号（含 * 跳过）及可选角色。
+     * 修改用户资料：先加行锁再更新姓名、科室、职称、手机号（含 * 跳过）及可选角色；
+     * 医生角色变更为管理员前必须核对名下无在用患者或病历，否则拦截引导先交接（F04）。
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public UserInfoVO updateUser(Long id, UpdateUserReq req) {
-        SysUser existing = requireExistingUser(id);
+        SysUser existing = requireExistingUserForUpdate(id);
 
         SysUser update = new SysUser();
         update.setId(existing.getId());
@@ -150,6 +164,17 @@ public class UserServiceImpl implements UserService {
             if (id.equals(UserContext.getUserId()) && !RoleEnum.ADMIN.name().equals(role)) {
                 throw new BusinessException(ErrorCode.BAD_REQUEST, "不能修改当前登录管理员自身的角色");
             }
+            // F04：已持有 sys_user 排他锁，医生升为管理员前禁止遗留未交接的在用患者或病历
+            if (RoleEnum.DOCTOR.name().equals(existing.getRole()) && RoleEnum.ADMIN.name().equals(role)) {
+                long activePatients = patientInfoMapper.countActiveByCreatorId(id);
+                long activeRecords = medicalRecordMapper.countActiveByDoctorId(id);
+                if (activePatients > 0 || activeRecords > 0) {
+                    throw new BusinessException(ErrorCode.CONFLICT,
+                            String.format("该医生名下仍有 %d 名在用患者、%d 份在用病历，请先完成数据交接后再变更角色",
+                                    activePatients, activeRecords),
+                            AdminConflictVO.ofCount("HAS_ACTIVE_DATA", activePatients + activeRecords));
+                }
+            }
             update.setRole(role);
         }
         update.setUpdatedAt(LocalDateTime.now());
@@ -159,7 +184,7 @@ public class UserServiceImpl implements UserService {
     }
 
     /**
-     * 启用/禁用用户：禁止禁用当前登录管理员自身。
+     * 启用/禁用用户：先加行锁串行化并发写入，禁止禁用当前登录管理员自身。
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -171,7 +196,7 @@ public class UserServiceImpl implements UserService {
         if (status == 0 && id != null && id.equals(UserContext.getUserId())) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "不能禁用当前登录的管理员账号");
         }
-        SysUser existing = requireExistingUser(id);
+        SysUser existing = requireExistingUserForUpdate(id);
 
         SysUser update = new SysUser();
         update.setId(existing.getId());
@@ -195,6 +220,15 @@ public class UserServiceImpl implements UserService {
         update.setUpdatedAt(LocalDateTime.now());
         sysUserMapper.updateById(update);
         log.info("管理员重置用户密码成功: operatorId={}, targetUserId={}", UserContext.getUserId(), id);
+    }
+
+    /** 根据 ID 加排他锁查询用户，不存在时抛 404 业务异常。 */
+    private SysUser requireExistingUserForUpdate(Long id) {
+        SysUser user = id == null ? null : sysUserMapper.selectByIdForUpdate(id);
+        if (user == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "用户不存在");
+        }
+        return user;
     }
 
     /** 根据 ID 查询用户，不存在时抛 404 业务异常。 */

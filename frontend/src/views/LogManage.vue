@@ -7,10 +7,21 @@
           <h3 class="page-title">操作与异常日志审计</h3>
           <p class="page-desc">基于 Spring AOP 全链路采集操作行为、耗时与异常摘要（仅管理员可见）</p>
         </div>
-        <el-button @click="loadLogs">
-          <el-icon><Refresh /></el-icon>
-          <span>刷新</span>
-        </el-button>
+        <div class="header-actions">
+          <span class="export-hint">最多导出 5000 条</span>
+          <el-button
+            type="primary"
+            :loading="exporting"
+            @click="handleExport"
+          >
+            <el-icon><Download /></el-icon>
+            <span>导出 Excel</span>
+          </el-button>
+          <el-button @click="loadLogs">
+            <el-icon><Refresh /></el-icon>
+            <span>刷新</span>
+          </el-button>
+        </div>
       </div>
 
       <el-form :inline="true" :model="query" class="filter-form" @submit.prevent>
@@ -181,9 +192,13 @@
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Refresh } from '@element-plus/icons-vue'
+import { Download, Refresh } from '@element-plus/icons-vue'
 import { pageLogs } from '../api/log'
+import { downloadExcel } from '../utils/download'
+
+const route = useRoute()
 
 const moduleOptions = [
   '认证管理',
@@ -192,7 +207,10 @@ const moduleOptions = [
   '病历管理',
   '病历分析',
   '病历复核',
-  'Prompt 模板'
+  'Prompt管理',
+  '后台管理',
+  '数据回收站',
+  '日志管理'
 ]
 
 const query = reactive({
@@ -207,30 +225,38 @@ const timeRange = ref(null)
 const logList = ref([])
 const total = ref(0)
 const loading = ref(false)
+const exporting = ref(false)
 
 const detailVisible = ref(false)
 const currentLog = ref(null)
+
+/** 构造通用筛选参数（列表查询与 Excel 导出复用同一口径） */
+function buildFilterParams() {
+  const params = {}
+  if (query.username && query.username.trim()) {
+    params.username = query.username.trim()
+  }
+  if (query.module && query.module.trim()) {
+    params.module = query.module.trim()
+  }
+  if (query.status) {
+    params.status = query.status
+  }
+  if (Array.isArray(timeRange.value) && timeRange.value.length === 2) {
+    params.startTime = timeRange.value[0]
+    params.endTime = timeRange.value[1]
+  }
+  return params
+}
 
 /** 加载日志分页列表 */
 async function loadLogs() {
   loading.value = true
   try {
     const params = {
+      ...buildFilterParams(),
       pageNum: query.pageNum,
       pageSize: query.pageSize
-    }
-    if (query.username && query.username.trim()) {
-      params.username = query.username.trim()
-    }
-    if (query.module && query.module.trim()) {
-      params.module = query.module.trim()
-    }
-    if (query.status) {
-      params.status = query.status
-    }
-    if (Array.isArray(timeRange.value) && timeRange.value.length === 2) {
-      params.startTime = timeRange.value[0]
-      params.endTime = timeRange.value[1]
     }
 
     const data = await pageLogs(params)
@@ -242,6 +268,27 @@ async function loadLogs() {
     // 全局拦截器已统一提示
   } finally {
     loading.value = false
+  }
+}
+
+/** 按当前筛选条件导出 Excel（最多最新 5000 条） */
+async function handleExport() {
+  if (exporting.value) {
+    return
+  }
+  exporting.value = true
+  try {
+    const params = buildFilterParams()
+    await downloadExcel('/admin/logs/export', params, 'operation-logs.xlsx')
+    if (total.value > 5000) {
+      ElMessage.warning(`当前筛选共 ${total.value} 条，已导出最新 5000 条`)
+    } else {
+      ElMessage.success('导出成功')
+    }
+  } catch (e) {
+    // downloadExcel 已统一提示错误与处理 401
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -299,6 +346,18 @@ async function copyText(text) {
 }
 
 onMounted(() => {
+  const qStatus = typeof route.query.status === 'string' ? route.query.status.trim() : ''
+  if (qStatus === 'SUCCESS' || qStatus === 'FAIL') {
+    query.status = qStatus
+  }
+  const qModule = typeof route.query.module === 'string' ? route.query.module.trim() : ''
+  if (qModule) {
+    query.module = qModule
+  }
+  const qUsername = typeof route.query.username === 'string' ? route.query.username.trim() : ''
+  if (qUsername) {
+    query.username = qUsername
+  }
   loadLogs()
 })
 </script>
@@ -307,6 +366,17 @@ onMounted(() => {
 .page-desc {
   margin: 6px 0 0;
   font-size: 13px;
+  color: var(--text-muted);
+}
+
+.header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.export-hint {
+  font-size: 12px;
   color: var(--text-muted);
 }
 

@@ -19,6 +19,10 @@
 
 ## 1. 项目简介
 
+管理员登录后进入管理总控台，可切换到临床工作区。后台支持用户与模板管理、质控统计、数据交接、回收站恢复和 Excel 导出。
+
+[后台管理端浏览器验收与截图](docs/22-后台管理端最终浏览器验收.md) · [管理总控台预览](docs/acceptance-22/dashboard.png)
+
 本系统面向临床医生与病案质控场景，采用 **Spring Boot 3 + Vue 3 + MySQL 8 + DeepSeek API** 架构，实现从**病历版本化录入**、**DeepSeek 结构化抽取与原文溯源高亮**、**规则 + AI 双重病历质控**到**医生人工修正复核归档**的完整闭环，并提供单病历多轮 AI 问答与可视化数据看板。
 
 ### 核心特色（精简、实用、答辩高光）
@@ -68,7 +72,7 @@ my-internship/
 │   ├── schema.sql                   # MySQL 8.0 完整建表脚本（9张表）
 │   └── init_data.sql                # 初始化测试账号、患者、病历与示例报告
 ├── backend/                         # Spring Boot 3 后端工程（已实现全部模块并通过 40 项单测）
-└── frontend/                        # Vue 3 + Element Plus 前端工程（11 页面全部实现并通过生产构建）
+└── frontend/                        # Vue 3 + Element Plus 前端工程（13 个页面，临床工作区与后台管理中心双布局）
 ```
 
 ---
@@ -128,7 +132,7 @@ scripts\reset-dev-db.bat
 ### 4.3 手动命令启动（通用跨平台方式）
 ```bash
 # 后端（需 JDK 17 + Maven 3.9+，在 backend 目录）
-mvn clean package          # 自动执行全部 55 个单元测试
+mvn clean package          # 自动执行全部 86 个单元测试
 java -jar target/med-ai-backend-1.0.0.jar
 
 # 前端（需 Node 18+，在 frontend 目录）
@@ -138,7 +142,7 @@ npm run dev                # 访问 http://localhost:5173（/api 自动代理到
 
 ### 4.4 验收结果与演示推荐剧本
 - **自动化实测结果（2026-12-27）**：
-  - 当前后端单测 55 项通过，前端生产构建通过。以下接口与浏览器结果为开发阶段记录，真实 DeepSeek 成功调用仍需单独验收。
+  - 当前后端单测 86 项通过，前端生产构建通过。以下接口与浏览器结果为开发阶段记录，真实 DeepSeek 成功调用仍需单独验收。
   - 接口测试：FT-01 ~ FT-14 及附加 Prompt/导出用例 **15/15** 全部通过（含 REAL 模式错误 Key `502` 与 `FAILED` 回滚验证）。
   - 浏览器 UI 测试：11 个页面 10 个场景 **10/10** 通过（JS 异常 0、控制台 error 0），并完成溯源聚焦、AI 问答、409 高危拦截、质控处置归档联动工作台、UI 上传 DOCX 自动解析建病历分析等深度交互实测。
   - 详情见 `docs/09-测试方案与测试用例.md`、`tasks/STATUS.md` 及 `docs/test-screenshots/` 内 18 张实测截图与结果 JSON。

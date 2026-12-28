@@ -69,6 +69,9 @@ request.interceptors.response.use(
       code: body.code,
       requestId: body.requestId
     })
+    if (body.data !== undefined && body.data !== null) {
+      err.data = body.data
+    }
 
     if (body.code === 401) {
       if (!silent) {
@@ -102,6 +105,9 @@ request.interceptors.response.use(
       code,
       requestId: body ? body.requestId : undefined
     })
+    if (body && body.data !== undefined && body.data !== null) {
+      err.data = body.data
+    }
 
     if (code === 401) {
       if (!silent) {

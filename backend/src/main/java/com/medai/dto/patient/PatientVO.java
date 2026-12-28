@@ -31,10 +31,14 @@ public class PatientVO implements Serializable {
     private String allergyHistory;
     /** 既往病史 */
     private String pastHistory;
-    /** 建档医生 ID */
+    /** 建档/归属医生 ID */
     private Long creatorId;
-    /** 建档医生姓名 */
+    /** 建档/归属医生姓名 */
     private String creatorName;
+    /** 当前归属账号角色（DOCTOR / ADMIN，用于识别历史非医生遗留档案） */
+    private String creatorRole;
+    /** 当前归属账号状态（1 启用 / 0 禁用） */
+    private Integer creatorStatus;
     /** 名下未删除病历数量 */
     private Long recordCount;
     /** 创建时间 */

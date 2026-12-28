@@ -1,12 +1,13 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import {
-  ElAlert, ElAside, ElAvatar, ElButton, ElCol, ElCollapse, ElCollapseItem, ElContainer,
-  ElDatePicker, ElDescriptions, ElDescriptionsItem, ElDialog, ElDrawer, ElDropdown,
-  ElDropdownItem, ElDropdownMenu, ElEmpty, ElForm, ElFormItem, ElHeader, ElIcon, ElInput,
-  ElInputNumber, ElMain, ElMenu, ElMenuItem, ElOption, ElPagination, ElRadio, ElRadioButton,
-  ElRadioGroup, ElResult, ElRow, ElSelect, ElSkeleton, ElSwitch, ElTable, ElTableColumn, ElTag,
-  ElTimeline, ElTimelineItem, ElTooltip, ElUpload, ElLoading
+  ElAlert, ElAside, ElAvatar, ElBadge, ElButton, ElCheckbox, ElCol, ElCollapse, ElCollapseItem,
+  ElContainer, ElDatePicker, ElDescriptions, ElDescriptionsItem, ElDialog, ElDivider, ElDrawer,
+  ElDropdown, ElDropdownItem, ElDropdownMenu, ElEmpty, ElForm, ElFormItem, ElHeader, ElIcon,
+  ElInput, ElInputNumber, ElLink, ElMain, ElMenu, ElMenuItem, ElOption, ElPagination, ElPopconfirm,
+  ElProgress, ElRadio, ElRadioButton, ElRadioGroup, ElResult, ElRow, ElSelect, ElSkeleton,
+  ElStatistic, ElSwitch, ElTable, ElTableColumn, ElTabPane, ElTabs, ElTag, ElTimeline,
+  ElTimelineItem, ElTooltip, ElUpload, ElLoading
 } from 'element-plus'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import 'element-plus/dist/index.css'
@@ -23,12 +24,13 @@ app.use(pinia)
 app.use(router)
 // 仅注册当前界面使用的组件与加载指令。
 const components = [
-  ElAlert, ElAside, ElAvatar, ElButton, ElCol, ElCollapse, ElCollapseItem, ElContainer,
-  ElDatePicker, ElDescriptions, ElDescriptionsItem, ElDialog, ElDrawer, ElDropdown,
-  ElDropdownItem, ElDropdownMenu, ElEmpty, ElForm, ElFormItem, ElHeader, ElIcon, ElInput,
-  ElInputNumber, ElMain, ElMenu, ElMenuItem, ElOption, ElPagination, ElRadio, ElRadioButton,
-  ElRadioGroup, ElResult, ElRow, ElSelect, ElSkeleton, ElSwitch, ElTable, ElTableColumn, ElTag,
-  ElTimeline, ElTimelineItem, ElTooltip, ElUpload, ElLoading
+  ElAlert, ElAside, ElAvatar, ElBadge, ElButton, ElCheckbox, ElCol, ElCollapse, ElCollapseItem,
+  ElContainer, ElDatePicker, ElDescriptions, ElDescriptionsItem, ElDialog, ElDivider, ElDrawer,
+  ElDropdown, ElDropdownItem, ElDropdownMenu, ElEmpty, ElForm, ElFormItem, ElHeader, ElIcon,
+  ElInput, ElInputNumber, ElLink, ElMain, ElMenu, ElMenuItem, ElOption, ElPagination, ElPopconfirm,
+  ElProgress, ElRadio, ElRadioButton, ElRadioGroup, ElResult, ElRow, ElSelect, ElSkeleton,
+  ElStatistic, ElSwitch, ElTable, ElTableColumn, ElTabPane, ElTabs, ElTag, ElTimeline,
+  ElTimelineItem, ElTooltip, ElUpload, ElLoading
 ]
 components.forEach(component => app.use(component))
 

@@ -89,4 +89,17 @@ public class Result<T> implements Serializable {
     public static <T> Result<T> fail(int code, String message) {
         return new Result<>(code, message, null);
     }
+
+    /**
+     * 构建携带结构化错误载荷的失败响应（如 409 冲突详情）。
+     *
+     * @param code    业务错误码
+     * @param message 错误提示信息
+     * @param data    结构化错误数据
+     * @param <T>     数据类型
+     * @return 失败响应体
+     */
+    public static <T> Result<T> fail(int code, String message, T data) {
+        return new Result<>(code, message, data);
+    }
 }

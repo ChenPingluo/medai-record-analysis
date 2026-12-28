@@ -15,10 +15,12 @@ import com.medai.entity.MedicalRecord;
 import com.medai.entity.MedicalRecordVersion;
 import com.medai.entity.PatientInfo;
 import com.medai.entity.PromptTemplate;
+import com.medai.entity.SysUser;
 import com.medai.mapper.AnalysisReportMapper;
 import com.medai.mapper.MedicalRecordMapper;
 import com.medai.mapper.MedicalRecordVersionMapper;
 import com.medai.mapper.PatientInfoMapper;
+import com.medai.mapper.SysUserMapper;
 import com.medai.service.DeepSeekClientService;
 import com.medai.service.QcEvaluateService;
 import lombok.Data;
@@ -51,6 +53,7 @@ public class AnalysisTxHelper {
     private final MedicalRecordMapper medicalRecordMapper;
     private final PatientInfoMapper patientInfoMapper;
     private final AnalysisReportMapper analysisReportMapper;
+    private final SysUserMapper sysUserMapper;
     private final AiModelConfigResolver modelConfigResolver;
     private final QcEvaluateService qcEvaluateService;
     private final ObjectMapper objectMapper;
@@ -62,6 +65,7 @@ public class AnalysisTxHelper {
                             MedicalRecordMapper medicalRecordMapper,
                             PatientInfoMapper patientInfoMapper,
                             AnalysisReportMapper analysisReportMapper,
+                            SysUserMapper sysUserMapper,
                             AiModelConfigResolver modelConfigResolver,
                             QcEvaluateService qcEvaluateService,
                             ObjectMapper objectMapper) {
@@ -69,6 +73,7 @@ public class AnalysisTxHelper {
         this.medicalRecordMapper = medicalRecordMapper;
         this.patientInfoMapper = patientInfoMapper;
         this.analysisReportMapper = analysisReportMapper;
+        this.sysUserMapper = sysUserMapper;
         this.modelConfigResolver = modelConfigResolver;
         this.qcEvaluateService = qcEvaluateService;
         this.objectMapper = objectMapper;
@@ -76,6 +81,8 @@ public class AnalysisTxHelper {
 
     /**
      * 短事务 A：归属校验、当前版本校验、模板选择、重复分析检测（409）与乐观抢占置 ANALYZING。
+     *
+     * <p>严格按 sys_user → patient_info → medical_record 顺序加行锁，锁后复核账号启用状态、关联患者未变与最新归属权。</p>
      *
      * @param versionId 目标病历版本 ID
      * @param req       触发请求（含 confirmed 与可选 templateId）
@@ -91,14 +98,33 @@ public class AnalysisTxHelper {
         if (initialRecord == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "病历不存在");
         }
-        checkOwnership(initialRecord);
 
-        // 加行锁串行化修订/分析/复核，杜绝历史版本分析抢占或与修订并发冲突
+        // 严格按 sys_user → patient_info → medical_record 顺序加锁，防止交接/停用并发死锁与越权抢占
+        Long currentUserId = UserContext.getUserId();
+        String effectiveRole = UserContext.getRole();
+        if (currentUserId != null) {
+            SysUser dbUser = sysUserMapper.selectByIdForUpdate(currentUserId);
+            if (dbUser == null || Integer.valueOf(0).equals(dbUser.getStatus())) {
+                throw new BusinessException(ErrorCode.UNAUTHORIZED, "账号已被禁用或不存在，请重新登录");
+            }
+            effectiveRole = dbUser.getRole();
+        }
+
+        Long initialPatientId = initialRecord.getPatientId();
+        PatientInfo patient = initialPatientId != null
+                ? patientInfoMapper.selectByIdForUpdate(initialPatientId) : null;
+        if (initialPatientId != null && patient == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "关联患者不存在或已删除");
+        }
+
         MedicalRecord record = medicalRecordMapper.selectByIdForUpdate(initialRecord.getId());
         if (record == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "病历不存在");
         }
-        checkOwnership(record);
+        if (!Objects.equals(initialPatientId, record.getPatientId())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "病历关联患者已变更，请刷新后重试");
+        }
+        checkOwnership(record, effectiveRole, currentUserId);
 
         if (record.getCurrentVersionId() == null || !Objects.equals(record.getCurrentVersionId(), version.getId())) {
             throw new BusinessException(ErrorCode.CONFLICT, "仅支持对病历当前最新版本发起分析，请切换至最新版本");
@@ -126,8 +152,6 @@ public class AnalysisTxHelper {
             throw new BusinessException(ErrorCode.CONFLICT, "病历版本或状态已变更，请刷新后重试");
         }
 
-        PatientInfo patient = record.getPatientId() != null
-                ? patientInfoMapper.selectById(record.getPatientId()) : null;
         if (patient == null) {
             patient = new PatientInfo();
         }
@@ -136,6 +160,8 @@ public class AnalysisTxHelper {
 
     /**
      * 短事务 B：校验版本未变且仍处 ANALYZING 后，旧待复核报告置 SUPERSEDED、保存新报告、调用质控公共服务、更新病历状态为 PENDING_REVIEW。
+     *
+     * <p>写前按 sys_user → patient_info → medical_record 顺序加锁，拒绝停用前请求或归属异常请求落库。</p>
      *
      * @param ctx         短事务 A 返回的分析上下文
      * @param aiResult    DeepSeek 调用结果（含来源与模型名）
@@ -151,9 +177,41 @@ public class AnalysisTxHelper {
 
         Long recordId = ctx.getRecord().getId();
         Long versionId = ctx.getVersion().getId();
+        MedicalRecord initialRecord = medicalRecordMapper.selectById(recordId);
+        if (initialRecord == null || initialRecord.getPatientId() == null) {
+            throw new BusinessException(ErrorCode.CONFLICT,
+                    "病历已删除或关联患者异常，本次分析结果已丢弃，请刷新后重试");
+        }
+        Long initialPatientId = initialRecord.getPatientId();
+
+        // 严格按 sys_user → patient_info → medical_record 顺序加锁
+        Long uid = UserContext.getUserId();
+        String effectiveRole = UserContext.getRole();
+        if (uid != null) {
+            SysUser dbUser = sysUserMapper.selectByIdForUpdate(uid);
+            if (dbUser == null || Integer.valueOf(0).equals(dbUser.getStatus())) {
+                throw new BusinessException(ErrorCode.UNAUTHORIZED, "账号已被禁用或不存在，本次分析结果已丢弃");
+            }
+            effectiveRole = dbUser.getRole();
+        }
+
+        PatientInfo lockedPatient = patientInfoMapper.selectByIdForUpdate(initialPatientId);
+        if (lockedPatient == null) {
+            throw new BusinessException(ErrorCode.CONFLICT,
+                    "关联患者已删除或不存在，本次分析结果已丢弃，请刷新后重试");
+        }
+
         MedicalRecord lockedRecord = medicalRecordMapper.selectByIdForUpdate(recordId);
-        if (lockedRecord == null
-                || !Objects.equals(lockedRecord.getCurrentVersionId(), versionId)
+        if (lockedRecord == null) {
+            throw new BusinessException(ErrorCode.CONFLICT,
+                    "病历版本或状态已变更，本次分析结果已丢弃，请基于最新版本重新分析");
+        }
+        if (!Objects.equals(initialPatientId, lockedRecord.getPatientId())) {
+            throw new BusinessException(ErrorCode.CONFLICT,
+                    "病历关联患者已变更，本次分析结果已丢弃，请刷新后重试");
+        }
+        checkOwnership(lockedRecord, effectiveRole, uid);
+        if (!Objects.equals(lockedRecord.getCurrentVersionId(), versionId)
                 || !"ANALYZING".equals(lockedRecord.getStatus())) {
             throw new BusinessException(ErrorCode.CONFLICT,
                     "病历版本或状态已变更，本次分析结果已丢弃，请基于最新版本重新分析");
@@ -188,7 +246,6 @@ public class AnalysisTxHelper {
         String rawResp = aiResult.rawResponse();
         report.setRawAiResponse(rawResp != null && rawResp.length() > 60000 ? rawResp.substring(0, 60000) : rawResp);
         report.setDurationMs((int) Math.max(0L, System.currentTimeMillis() - startMillis));
-        Long uid = UserContext.getUserId();
         report.setCreatedBy(uid != null ? uid : (lockedRecord.getDoctorId() != null ? lockedRecord.getDoctorId() : 1L));
         report.setCreatedAt(LocalDateTime.now());
         report.setUpdatedAt(LocalDateTime.now());
@@ -198,7 +255,7 @@ public class AnalysisTxHelper {
         int score = 100;
         try {
             QcEvaluateService.QcEvaluateResult qr =
-                    qcEvaluateService.evaluateAndSave(ctx.getPatient(), ctx.getVersion(), report, payload);
+                    qcEvaluateService.evaluateAndSave(lockedPatient, ctx.getVersion(), report, payload);
             if (qr != null) {
                 score = qr.score();
             }
@@ -255,9 +312,9 @@ public class AnalysisTxHelper {
                 .set("updated_at", LocalDateTime.now()));
     }
 
-    private void checkOwnership(MedicalRecord record) {
-        Long currentUserId = UserContext.getUserId();
-        if (!UserContext.isAdmin() && (record.getDoctorId() == null || !record.getDoctorId().equals(currentUserId))) {
+    /** 基于锁后角色与当前用户 ID 校验病历归属权（越权抛 403）。 */
+    private void checkOwnership(MedicalRecord record, String role, Long currentUserId) {
+        if (!"ADMIN".equals(role) && (record.getDoctorId() == null || !record.getDoctorId().equals(currentUserId))) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "无权访问该数据");
         }
     }

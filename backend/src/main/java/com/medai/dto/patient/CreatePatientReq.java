@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -46,4 +47,8 @@ public class CreatePatientReq implements Serializable {
     /** 既往病史 */
     @Size(max = 1000, message = "既往史长度不能超过1000个字符")
     private String pastHistory;
+
+    /** 归属医生 ID（管理员代建患者时必填，须为启用状态的 DOCTOR；医生本人建档留空或传本人 ID） */
+    @Positive(message = "归属医生 ID 必须为正整数")
+    private Long creatorId;
 }

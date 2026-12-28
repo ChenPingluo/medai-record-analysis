@@ -125,6 +125,7 @@ import { ElMessage } from 'element-plus'
 import { Lock, User } from '@element-plus/icons-vue'
 import { login } from '../api/auth'
 import { useAuthStore } from '../stores/auth'
+import { resolveSafeRedirect } from '../router'
 
 const route = useRoute()
 const router = useRouter()
@@ -174,8 +175,9 @@ async function handleLogin() {
     })
     authStore.setAuth(data.token, data.user)
     ElMessage.success('登录成功')
-    const redirect = route.query.redirect ? String(route.query.redirect) : '/workbench'
-    router.replace(redirect)
+    const rawRedirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
+    const target = resolveSafeRedirect(rawRedirect, authStore.isAdmin)
+    router.replace(target)
   } catch (err) {
     // login 接口配置了 silentError，此处统一展示后端返回的中文原因
     ElMessage.error(err.message || '登录失败')

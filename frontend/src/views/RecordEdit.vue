@@ -20,6 +20,29 @@
         </div>
       </div>
 
+      <!-- 管理员代录归属提示 / 异常归属拦截提醒（F01 / R02） -->
+      <el-alert
+        v-if="adminProxyOwnerAlert"
+        :type="adminProxyOwnerAlert.type"
+        show-icon
+        :closable="false"
+        style="margin-bottom: 12px"
+      >
+        <template #title>
+          <span>{{ adminProxyOwnerAlert.title }}</span>
+          <el-button
+            v-if="adminProxyOwnerAlert.linkPath"
+            link
+            type="primary"
+            size="small"
+            style="margin-left: 8px"
+            @click="router.push(adminProxyOwnerAlert.linkPath)"
+          >
+            {{ adminProxyOwnerAlert.linkText }}
+          </el-button>
+        </template>
+      </el-alert>
+
       <!-- 患者过敏史安全提示 -->
       <div v-if="allergyAlertText" class="allergy-alert-bar">
         患者过敏史提醒：{{ allergyAlertText }}（病历书写与用药计划请重点规避过敏/不耐受药物）
@@ -342,6 +365,39 @@ const uploading = ref(false)
 const postAnalyzing = ref(false)
 const allergyAlertText = ref('')
 
+const adminProxyOwnerAlert = computed(() => {
+  if (!authStore.isAdmin || isEdit.value || !form.patientId) {
+    return null
+  }
+  const p = patientOptions.value.find((item) => item.id === form.patientId)
+  if (!p) {
+    return null
+  }
+  const ownerLabel = p.creatorName ? `「${p.creatorName}」` : '当前归属账号'
+  if (p.creatorRole && p.creatorRole !== 'DOCTOR') {
+    return {
+      type: 'warning',
+      title: `该患者当前归属非医生账号 ${ownerLabel}，无法直接代录病历，请先前往患者管理执行「纠正归属」。`,
+      linkPath: '/patients',
+      linkText: '前往患者管理'
+    }
+  }
+  if (p.creatorRole === 'DOCTOR' && p.creatorStatus === 0) {
+    return {
+      type: 'warning',
+      title: `该患者归属医生 ${ownerLabel} 已停用，无法代录病历，请先前往用户管理完成数据交接。`,
+      linkPath: '/admin/users',
+      linkText: '前往用户管理'
+    }
+  }
+  return {
+    type: 'info',
+    title: `管理员代录模式：新建病历将沿用患者当前归属医生 ${ownerLabel} 作为主管医生，版本作者记录为当前管理员。`,
+    linkPath: '',
+    linkText: ''
+  }
+})
+
 const defaultForm = () => ({
   patientId: null,
   department: '',
@@ -460,7 +516,11 @@ async function ensurePatientOption(pid) {
       id: detail.id,
       name: detail.name,
       patientNo: detail.patientNo,
-      allergyHistory: detail.allergyHistory
+      allergyHistory: detail.allergyHistory,
+      creatorId: detail.creatorId,
+      creatorName: detail.creatorName,
+      creatorRole: detail.creatorRole,
+      creatorStatus: detail.creatorStatus
     })
   } catch {
     patientOptions.value.unshift({ id: pid, name: `患者 #${pid}`, patientNo: '' })

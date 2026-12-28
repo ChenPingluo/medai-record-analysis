@@ -3,6 +3,7 @@ package com.medai.common.aspect;
 import com.medai.common.annotation.OperationLog;
 import com.medai.common.context.UserContext;
 import com.medai.common.result.Result;
+import com.medai.common.util.LogErrorSanitizer;
 import com.medai.entity.SysOperationLog;
 import com.medai.mapper.SysOperationLogMapper;
 import jakarta.servlet.http.HttpServletRequest;
@@ -32,6 +33,8 @@ import java.time.LocalDateTime;
 @Component
 public class OperationLogAspect {
 
+    /** 请求属性：标记业务层已在同事务内写入自定义成功审计摘要，切面跳过通用成功日志 */
+    public static final String SKIP_SUCCESS_LOG_ATTR = "__OP_LOG_SKIP_SUCCESS__";
     private static final int MAX_ERROR_MSG_LEN = 1000;
     private static final int MAX_URI_LEN = 255;
 
@@ -71,20 +74,31 @@ public class OperationLogAspect {
         try {
             Object result = joinPoint.proceed();
             returnValue = result;
-            // 若接口未抛异常但直接返回 Result.fail(...)，同样视为失败记录，保证审计准确
+            // 若接口未抛异常但直接返回 Result.fail(...)，同样视为失败记录，按业务码安全摘要落库
             if (result instanceof Result<?> r && r.getCode() != 200) {
                 status = "FAIL";
-                errorMsg = r.getMessage();
+                errorMsg = LogErrorSanitizer.summarizeBusinessResult(r.getCode(), r.getMessage(), MDC.get("requestId"));
             }
             return result;
         } catch (Throwable e) {
             status = "FAIL";
-            errorMsg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            errorMsg = LogErrorSanitizer.summarizeThrowable(e, MDC.get("requestId"));
             throw e;
         } finally {
             long costMs = System.currentTimeMillis() - startTime;
             saveLogSafely(module, action, httpMethod, requestUri, requestIp,
                     status, costMs, errorMsg, joinPoint.getArgs(), returnValue);
+        }
+    }
+
+    /** 标记当前请求已在业务事务内写入成功审计摘要，切面将在 SUCCESS 时跳过通用成功日志。 */
+    public static void markSuccessLogRecorded() {
+        try {
+            if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
+                attrs.getRequest().setAttribute(SKIP_SUCCESS_LOG_ATTR, Boolean.TRUE);
+            }
+        } catch (Exception ignored) {
+            // 非 Web 线程调用时忽略
         }
     }
 
@@ -96,6 +110,10 @@ public class OperationLogAspect {
         // 标记本次请求已被 AOP 审计覆盖，防止全局异常处理器对同一异常重复记录 403 日志
         if (current != null) {
             current.setAttribute("__OP_LOG_RECORDED__", Boolean.TRUE);
+            // 业务层同事务已写入成功摘要时跳过通用成功日志；失败回滚时仍由切面补记 FAIL 日志
+            if ("SUCCESS".equals(status) && Boolean.TRUE.equals(current.getAttribute(SKIP_SUCCESS_LOG_ATTR))) {
+                return;
+            }
         }
         try {
             SysOperationLog entity = new SysOperationLog();

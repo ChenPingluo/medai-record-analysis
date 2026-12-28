@@ -10,7 +10,7 @@
 ## 1. 全局通用规范
 
 ### 1.1 请求头规范
-- `Content-Type: application/json; charset=UTF-8`（文件上传除外，使用 `multipart/form-data`）
+- `Content-Type: application/json; charset=UTF-8`（文件上传使用 `multipart/form-data`；§6.4 Excel 导出成功响应直接返回 `.xlsx` 二进制流并携带 `X-Request-Id` 响应头，失败仍返回 JSON `Result<T>`）
 - `Authorization: Bearer <jwt_token>`（除 `/api/auth/login` 与 `/api/health` 外所有接口必传）
 
 ### 1.2 统一响应体结构 (`Result<T>`)
@@ -120,10 +120,13 @@
   "phone": "13852718899",
   "idCard": "321002196405121234",
   "allergyHistory": "青霉素过敏、阿司匹林不耐受",
-  "pastHistory": "高血压病史10年"
+  "pastHistory": "高血压病史10年",
+  "creatorId": 2
 }
 ```
-  - 后端自动生成 `patientNo`（如 `PT` + `yyyyMMdd` + 4位序号），`creatorId = UserContext.getUserId()`。
+  - 后端自动生成 `patientNo`（如 `PT` + `yyyyMMdd` + 4位序号）。
+  - **归属与代建规则**：`DOCTOR` 本人建档时可省略 `creatorId`（或仅传本人 ID，传他人 ID 返回 `403`）；`ADMIN` 新建患者时**必填** `creatorId` 并按全局锁序校验目标账号为启用状态的 `DOCTOR`（缺失返回 `400`，不存在/非医生/已停用返回 `409: OWNER_UNAVAILABLE`），同时在事务内写入固定格式代建审计日志保留真实操作管理员。
+  - 返回 `PatientVO` 额外附带 `creatorRole`（`DOCTOR`/`ADMIN`）与 `creatorStatus`（`1`/`0`），供前端识别历史非医生遗留档案及停用医生档案。
 - `PUT /api/patients/{id}`：更新患者档案。
 - `DELETE /api/patients/{id}`：软删除患者（若名下存在未删除病历返回 `409: 该患者存在关联病历，无法删除`）。
 - `GET /api/patients/{id}/records`：查询该患者的全部历史病历简要列表（按就诊日期倒序）。
@@ -389,10 +392,36 @@
         "status": "PENDING_REVIEW",
         "latestRiskLevel": "HIGH",
         "latestReportId": 3001,
-        "updatedAt": "2026-12-25 08:30:12"
-      }
-    ]
+      "updatedAt": "2026-12-25 08:30:12"
+    }
+  ]
   },
   "requestId": "req-004"
 }
 ```
+
+---
+
+## 6. 模块 Admin：后台管理中心（`/api/admin/**`，仅 `ADMIN`）
+
+> **权限说明**：全部 11 个接口位于 `AdminController`（类级 `@RequireAdmin`）。未登录返回 `401`，已登录非管理员返回 `403`（`"需要管理员权限"`）并记审计日志。  
+> **下载成功二进制例外**：§6.4 两个 Excel 导出接口在成功生成 `.xlsx` 字节数组后直接提交二进制响应流并携带 `X-Request-Id`、`Content-Disposition`（UTF-8 `filename*`）、`Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`；任何失败仍返回 `Result<T>` JSON。
+
+### 6.1 管理端总控台
+- `GET /api/admin/dashboard`：返回 `Result<AdminDashboardVO>`，含 7 个区块：`systemOverview`、`aiOverview`、`departmentQcStats`、`topQcIssues`、`dailySystemTrend`（固定近 7 日，北京时间）、`doctorWorkload`、`recentFailLogs`（最新 8 条 `FAIL` 日志）。统计口径严格见 [docs/16 §3.1.2](./16-后台管理端设计方案.md)。
+
+### 6.2 数据回收站
+- `GET /api/admin/recycle-bin/patients?pageNum=1&pageSize=10&keyword=`：分页查询已逻辑删除患者（`deleted = 1`），`phone`/`idCard` 脱敏。
+- `POST /api/admin/recycle-bin/patients/{id}/restore?targetDoctorId=`：按 用户→患者 顺序加锁恢复（不级联恢复病历）。`404` 不存在，`409` 返回 `data: AdminConflictVO`（`ALREADY_RESTORED` / `OWNER_ROLE_CHANGED` / `OWNER_UNAVAILABLE` / `STALE_OWNER`）；仅当原归属账号已非 `DOCTOR` 角色时允许通过 `targetDoctorId` 指定接管启用医生。返回 `Result<RestoreResultVO>`。
+- `GET /api/admin/recycle-bin/records?pageNum=1&pageSize=10&keyword=`：分页查询已逻辑删除病历（含 `patientDeleted` 标记）。
+- `POST /api/admin/recycle-bin/records/{id}/restore?restorePatient=false&confirmedDoctorId=`：按 用户→患者→病历 顺序加锁恢复。`404` 不存在，`400` 参数非法，`409` 返回 `data: AdminConflictVO`（`conflictType`: `ALREADY_RESTORED` / `ANALYSIS_UNRESOLVED` / `PATIENT_DELETED` / `OWNER_MISMATCH` / `OWNER_ROLE_CHANGED` / `OWNER_UNAVAILABLE` / `STALE_OWNER`）。成功返回 `Result<RestoreResultVO>`（含 `ownerDisabled` 与 `warning` 提醒）。
+
+### 6.3 医生数据交接与非医生遗留患者归属纠正
+- `GET /api/admin/users/{id}/ownership-summary`：查询医生名下在用/已删患者与病历数、`analyzingRecordCount`、`ownershipConflictCount`。用户不存在返回 `404`，非 `DOCTOR` 返回 `400`。
+- `POST /api/admin/users/{id}/transfer-data`：请求体 `TransferUserDataReq`（`targetUserId`、`reason` 限定 `离职/调岗/停用/其他`、`expectedPatientCount`、`expectedRecordCount`、`confirmCrossDepartment`）。按 用户→患者→病历 主键升序锁定并整批交接。`409` 返回 `data: AdminConflictVO`（`CROSS_DEPARTMENT` / `ANALYZING` / `OWNERSHIP_CONFLICT` / `STALE_PREVIEW`，附 `conflictCount`）。成功返回 `Result<TransferUserDataVO>` 并同事务写入批次摘要审计日志。
+- `GET /api/admin/patients/{id}/ownership-summary`：查询在用患者的当前归属账号概要、同归属待同步纠正病历数、非原归属冲突病历数、分析中病历数与已删病历数（不随纠正变更）。不存在返回 `404`，已删除返回 `409: PATIENT_DELETED`。
+- `POST /api/admin/patients/{id}/assign-owner`：请求体 `AssignPatientOwnerReq`（`targetDoctorId`、`expectedCurrentOwnerId`、`expectedActiveRecordCount`、`reason` 限定 `历史归属纠正/建档纠正/其他`）。严格按 用户→患者→病历 主键升序加锁，**仅允许纠正非医生账号名下的在用患者**并将同归属在用病历一并原子转移至目标启用医生（不改写历史版本作者、报告复核人与个人问答归属）。`409` 返回 `data: AdminConflictVO`（`PATIENT_DELETED` / `STALE_OWNER` / `OWNER_IS_DOCTOR` / `OWNER_UNAVAILABLE` / `OWNERSHIP_CONFLICT` / `ANALYZING` / `STALE_PREVIEW`）。成功返回 `Result<AssignPatientOwnerVO>` 并同事务写入固定格式审计摘要日志。
+
+### 6.4 Excel 导出（二进制成功响应例外）
+- `GET /api/admin/logs/export?username=&module=&status=&startTime=&endTime=`：最多导出最新 5000 条，空结果保留表头，文件名 `operation-logs-yyyyMMdd-HHmmss.xlsx`。
+- `GET /api/admin/reports/qc-summary/export`：导出 4 工作表（全院运行概览 / 各科室质控统计 / 医生在管工作量 / 高频质控缺陷汇总），文件名 `qc-admin-summary-yyyyMMdd-HHmmss.xlsx`。

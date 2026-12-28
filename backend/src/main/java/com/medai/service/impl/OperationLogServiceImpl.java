@@ -3,6 +3,7 @@ package com.medai.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.medai.common.result.PageResult;
+import com.medai.common.util.LogErrorSanitizer;
 import com.medai.dto.log.OperationLogQueryReq;
 import com.medai.dto.log.OperationLogVO;
 import com.medai.entity.SysOperationLog;
@@ -51,10 +52,30 @@ public class OperationLogServiceImpl implements OperationLogService {
         long pageSize = query.getPageSize() == null || query.getPageSize() < 1
                 ? 10L : Math.min(query.getPageSize(), 100L);
 
+        LambdaQueryWrapper<SysOperationLog> wrapper = buildQueryWrapper(query);
+        wrapper.orderByDesc(SysOperationLog::getId);
+
+        Page<SysOperationLog> page = sysOperationLogMapper.selectPage(new Page<>(pageNum, pageSize), wrapper);
+        List<OperationLogVO> voList = page.getRecords().stream()
+                .map(this::toVO)
+                .collect(Collectors.toList());
+        return PageResult.of(voList, page.getTotal(), page.getCurrent(), page.getSize());
+    }
+
+    /**
+     * 构造与分页查询完全一致的日志筛选条件（供 Excel 导出服务复用，避免口径漂移）。
+     *
+     * @param query 查询参数（支持 username / module / status / startTime / endTime）
+     * @return MyBatis-Plus 条件构造器（未包含排序与分页）
+     */
+    public LambdaQueryWrapper<SysOperationLog> buildQueryWrapper(OperationLogQueryReq query) {
+        LambdaQueryWrapper<SysOperationLog> wrapper = new LambdaQueryWrapper<>();
+        if (query == null) {
+            return wrapper;
+        }
         LocalDateTime startTime = parseDateTime(query.getStartTime(), false);
         LocalDateTime endTime = parseDateTime(query.getEndTime(), true);
 
-        LambdaQueryWrapper<SysOperationLog> wrapper = new LambdaQueryWrapper<>();
         if (StringUtils.hasText(query.getUsername())) {
             wrapper.like(SysOperationLog::getUsername, query.getUsername().trim());
         }
@@ -70,13 +91,7 @@ public class OperationLogServiceImpl implements OperationLogService {
         if (endTime != null) {
             wrapper.le(SysOperationLog::getCreatedAt, endTime);
         }
-        wrapper.orderByDesc(SysOperationLog::getId);
-
-        Page<SysOperationLog> page = sysOperationLogMapper.selectPage(new Page<>(pageNum, pageSize), wrapper);
-        List<OperationLogVO> voList = page.getRecords().stream()
-                .map(this::toVO)
-                .collect(Collectors.toList());
-        return PageResult.of(voList, page.getTotal(), page.getCurrent(), page.getSize());
+        return wrapper;
     }
 
     /**
@@ -117,7 +132,7 @@ public class OperationLogServiceImpl implements OperationLogService {
         vo.setRequestIp(entity.getRequestIp());
         vo.setStatus(entity.getStatus());
         vo.setCostMs(entity.getCostMs());
-        vo.setErrorMsg(entity.getErrorMsg());
+        vo.setErrorMsg(LogErrorSanitizer.sanitizeForOutput(entity.getErrorMsg(), entity.getRequestId()));
         vo.setCreatedAt(entity.getCreatedAt());
         return vo;
     }

@@ -52,14 +52,19 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.web.method.HandlerMethod;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -68,8 +73,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -114,6 +121,8 @@ class VersionConsistencyServiceTest {
 
         when(recordMapper.selectById(1001L)).thenReturn(existing);
         when(recordMapper.selectByIdForUpdate(1001L)).thenReturn(existing);
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 1));
+        when(patientMapper.selectByIdForUpdate(101L)).thenReturn(buildPatient(101L, "测试患者"));
         when(versionMapper.selectById(2002L)).thenReturn(v2);
         when(versionMapper.insert(any(MedicalRecordVersion.class))).thenAnswer(inv -> {
             MedicalRecordVersion nv = inv.getArgument(0);
@@ -171,12 +180,16 @@ class VersionConsistencyServiceTest {
 
         MedicalRecord latest = buildRecord(1001L, 2L, 2007L, 5, null, null, "DRAFT");
         MedicalRecordVersion v5 = buildVersion(2007L, 1001L, 5, "甲页补录后的最新正文");
+        PatientInfoMapper patientMapper = mock(PatientInfoMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
         when(recordMapper.selectById(1001L)).thenReturn(latest);
         when(recordMapper.selectByIdForUpdate(1001L)).thenReturn(latest);
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 1));
+        when(patientMapper.selectByIdForUpdate(101L)).thenReturn(buildPatient(101L, "测试患者"));
         when(versionMapper.selectById(2007L)).thenReturn(v5);
 
         MedicalRecordServiceImpl service = new MedicalRecordServiceImpl(
-                recordMapper, versionMapper, mock(PatientInfoMapper.class), mock(SysUserMapper.class), reportMapper);
+                recordMapper, versionMapper, patientMapper, userMapper, reportMapper);
 
         // 分支1：正文变化 + 旧基准 2006 → 409 且不创建新版本
         UpdateRecordReq contentReq = new UpdateRecordReq();
@@ -219,13 +232,17 @@ class VersionConsistencyServiceTest {
         latest.setVisitDate(LocalDate.of(2026, 12, 27));
         MedicalRecordVersion v1 = buildVersion(2004L, 1003L, 1, "原始正文");
         v1.setContentHash("d4e5f60004d4e5f60004d4e5f60004d4e5f60004d4e5f60004d4e5f60004d4e5"); // 故意使用占位摘要
+        PatientInfoMapper patientMapper = mock(PatientInfoMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
         when(recordMapper.selectById(1003L)).thenReturn(latest);
         when(recordMapper.selectByIdForUpdate(1003L)).thenReturn(latest);
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 1));
+        when(patientMapper.selectByIdForUpdate(101L)).thenReturn(buildPatient(101L, "测试患者"));
         when(versionMapper.selectById(2004L)).thenReturn(v1);
         when(recordMapper.update(eq(null), any(LambdaUpdateWrapper.class))).thenReturn(1);
 
         MedicalRecordServiceImpl service = new MedicalRecordServiceImpl(
-                recordMapper, versionMapper, mock(PatientInfoMapper.class), mock(SysUserMapper.class), reportMapper);
+                recordMapper, versionMapper, patientMapper, userMapper, reportMapper);
 
         // N04: 缺少 expectedVersionId 或 <= 0 → 400
         UpdateRecordReq missingReq = new UpdateRecordReq();
@@ -325,15 +342,19 @@ class VersionConsistencyServiceTest {
         MedicalRecordVersionMapper versionMapper = mock(MedicalRecordVersionMapper.class);
         MedicalRecord existing = buildRecord(1001L, 2L, 2002L, 2, 3001L, "HIGH", "REVIEWED");
         MedicalRecordVersion v2 = buildVersion(2002L, 1001L, 2, "旧正文");
+        PatientInfoMapper patientMapper = mock(PatientInfoMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
         when(recordMapper.selectById(1001L)).thenReturn(existing);
         when(recordMapper.selectByIdForUpdate(1001L)).thenReturn(existing);
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 1));
+        when(patientMapper.selectByIdForUpdate(101L)).thenReturn(buildPatient(101L, "测试患者"));
         when(versionMapper.selectById(2002L)).thenReturn(v2);
         when(versionMapper.insert(any(MedicalRecordVersion.class))).thenReturn(1);
         when(recordMapper.update(eq(null), any(LambdaUpdateWrapper.class))).thenReturn(0);
 
         MedicalRecordServiceImpl service = new MedicalRecordServiceImpl(
-                recordMapper, versionMapper, mock(PatientInfoMapper.class),
-                mock(SysUserMapper.class), mock(AnalysisReportMapper.class));
+                recordMapper, versionMapper, patientMapper,
+                userMapper, mock(AnalysisReportMapper.class));
         UpdateRecordReq req = new UpdateRecordReq();
         req.setDepartment("心内科");
         req.setVisitType("OUTPATIENT");
@@ -385,9 +406,13 @@ class VersionConsistencyServiceTest {
         QcIssueMapper qcMapper = mock(QcIssueMapper.class);
         MedicalRecordMapper recordMapper = mock(MedicalRecordMapper.class);
         MedicalRecordVersionMapper versionMapper = mock(MedicalRecordVersionMapper.class);
+        PatientInfoMapper patientMapper = mock(PatientInfoMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 1));
+        when(patientMapper.selectByIdForUpdate(101L)).thenReturn(buildPatient(101L, "测试患者"));
         ReviewServiceImpl service = new ReviewServiceImpl(
                 reportMapper, qcMapper, recordMapper, versionMapper,
-                mock(PatientInfoMapper.class), mock(SysUserMapper.class), new ObjectMapper());
+                patientMapper, userMapper, new ObjectMapper());
 
         // 场景1：旧报告关联历史版本 2001，病历当前版本为 2005
         MedicalRecord rec = buildRecord(1001L, 2L, 2005L, 3, 3005L, "MEDIUM", "PENDING_REVIEW");
@@ -427,9 +452,13 @@ class VersionConsistencyServiceTest {
         AnalysisReportMapper reportMapper = mock(AnalysisReportMapper.class);
         QcIssueMapper qcMapper = mock(QcIssueMapper.class);
         MedicalRecordMapper recordMapper = mock(MedicalRecordMapper.class);
+        PatientInfoMapper patientMapper = mock(PatientInfoMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 1));
+        when(patientMapper.selectByIdForUpdate(101L)).thenReturn(buildPatient(101L, "测试患者"));
         ReviewServiceImpl service = new ReviewServiceImpl(
                 reportMapper, qcMapper, recordMapper, mock(MedicalRecordVersionMapper.class),
-                mock(PatientInfoMapper.class), mock(SysUserMapper.class), new ObjectMapper());
+                patientMapper, userMapper, new ObjectMapper());
 
         MedicalRecord rec = buildRecord(1001L, 2L, 2002L, 2, 3001L, "HIGH", "PENDING_REVIEW");
         AnalysisReport report = buildReport(3001L, 1001L, 2002L, "PENDING_REVIEW", "HIGH", 80);
@@ -453,11 +482,16 @@ class VersionConsistencyServiceTest {
         MedicalRecordMapper recordMapper = mock(MedicalRecordMapper.class);
         PatientInfoMapper patientMapper = mock(PatientInfoMapper.class);
         AnalysisReportMapper reportMapper = mock(AnalysisReportMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
         AiModelConfigResolver resolver = mock(AiModelConfigResolver.class);
         QcEvaluateService qcService = mock(QcEvaluateService.class);
 
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 1));
+        when(patientMapper.selectByIdForUpdate(101L)).thenReturn(buildPatient(101L, "测试患者"));
+
         AnalysisTxHelper helper = new AnalysisTxHelper(
-                versionMapper, recordMapper, patientMapper, reportMapper, resolver, qcService, new ObjectMapper());
+                versionMapper, recordMapper, patientMapper, reportMapper, userMapper,
+                resolver, qcService, new ObjectMapper());
 
         MedicalRecord rec = buildRecord(1001L, 2L, 2005L, 3, null, null, "DRAFT");
         MedicalRecordVersion oldVer = buildVersion(2001L, 1001L, 1, "历史版本");
@@ -507,27 +541,30 @@ class VersionConsistencyServiceTest {
         MedicalRecordVersionMapper versionMapper = mock(MedicalRecordVersionMapper.class);
         PatientInfoMapper patientMapper = mock(PatientInfoMapper.class);
         AiChatMessageMapper chatMapper = mock(AiChatMessageMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
         DeepSeekProperties props = new DeepSeekProperties();
         props.setMockEnabled(false);
         DeepSeekClientService deepSeek = mock(DeepSeekClientService.class);
         AiModelConfigResolver resolver = mock(AiModelConfigResolver.class);
+        PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+        when(txManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
 
         MedicalRecord rec = buildRecord(1001L, 2L, 2002L, 2, null, null, "DRAFT");
         MedicalRecordVersion v1 = buildVersion(2001L, 1001L, 1, "旧版：患者对青霉素过敏");
         MedicalRecordVersion v2 = buildVersion(2002L, 1001L, 2, "新版：患者否认任何过敏史");
-        PatientInfo patient = new PatientInfo();
-        patient.setId(101L);
-        patient.setName("王测试");
+        PatientInfo patient = buildPatient(101L, "王测试");
         patient.setGender("MALE");
         patient.setAge(40);
         PromptTemplate tpl = new PromptTemplate();
         tpl.setId(1L);
         tpl.setModelName("unified-model-1");
 
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 1));
         when(recordMapper.selectById(1001L)).thenReturn(rec);
+        when(recordMapper.selectByIdForUpdate(1001L)).thenReturn(rec);
         when(versionMapper.selectById(2002L)).thenReturn(v2);
         when(versionMapper.selectBatchIds(any())).thenReturn(List.of(v1, v2));
-        when(patientMapper.selectById(101L)).thenReturn(patient);
+        when(patientMapper.selectByIdForUpdate(101L)).thenReturn(patient);
         when(resolver.resolveActiveTemplate(null)).thenReturn(tpl);
         when(resolver.resolveEffectiveModel(tpl)).thenReturn(
                 new AiModelConfigResolver.EffectiveModel("unified-model-1", "TEMPLATE", "Prompt 模板", 1L, "默认", "deepseek-chat"));
@@ -543,7 +580,7 @@ class VersionConsistencyServiceTest {
                 new DeepSeekClientService.ChatResult("新版无过敏史", "REAL", "unified-model-1"));
 
         AiChatServiceImpl chatService = new AiChatServiceImpl(
-                recordMapper, versionMapper, patientMapper, chatMapper, props, deepSeek, resolver);
+                recordMapper, versionMapper, patientMapper, chatMapper, userMapper, props, deepSeek, resolver, txManager);
         SendChatReq req = new SendChatReq();
         req.setVersionId(2002L);
         req.setQuestion("王测试有过敏史吗？");
@@ -666,6 +703,216 @@ class VersionConsistencyServiceTest {
         req.setExpectedVisitType(record.getVisitType());
         req.setExpectedVisitDate(record.getVisitDate());
         req.setExpectedTitle(record.getTitle());
+    }
+
+    private SysUser buildUser(Long id, String role, int status) {
+        SysUser u = new SysUser();
+        u.setId(id);
+        u.setRole(role);
+        u.setStatus(status);
+        return u;
+    }
+
+    private PatientInfo buildPatient(Long id, String name) {
+        PatientInfo p = new PatientInfo();
+        p.setId(id);
+        p.setName(name);
+        return p;
+    }
+
+    // ---------- §3.3.2 并发锁顺序与交接/停用即时拦截回归 ----------
+    @Test
+    void lockOrder_analysisTxHelperEnforcesOrderAndRejectsDisabledOrTransferred() {
+        MedicalRecordVersionMapper versionMapper = mock(MedicalRecordVersionMapper.class);
+        MedicalRecordMapper recordMapper = mock(MedicalRecordMapper.class);
+        PatientInfoMapper patientMapper = mock(PatientInfoMapper.class);
+        AnalysisReportMapper reportMapper = mock(AnalysisReportMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        AiModelConfigResolver resolver = mock(AiModelConfigResolver.class);
+        QcEvaluateService qcService = mock(QcEvaluateService.class);
+
+        AnalysisTxHelper helper = new AnalysisTxHelper(
+                versionMapper, recordMapper, patientMapper, reportMapper, userMapper,
+                resolver, qcService, new ObjectMapper());
+
+        MedicalRecordVersion v2 = buildVersion(2002L, 1001L, 2, "正文");
+        MedicalRecord rec = buildRecord(1001L, 2L, 2002L, 2, null, null, "DRAFT");
+        when(versionMapper.selectById(2002L)).thenReturn(v2);
+        when(recordMapper.selectById(1001L)).thenReturn(rec);
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 1));
+        when(patientMapper.selectByIdForUpdate(101L)).thenReturn(buildPatient(101L, "患者甲"));
+        when(recordMapper.selectByIdForUpdate(1001L)).thenReturn(rec);
+        when(resolver.resolveActiveTemplate(null)).thenReturn(new PromptTemplate());
+        when(reportMapper.selectCount(any())).thenReturn(0L);
+        when(recordMapper.update(eq(null), any(UpdateWrapper.class))).thenReturn(1);
+
+        helper.prepareAnalysis(2002L, new TriggerAnalysisReq());
+        InOrder order = inOrder(userMapper, patientMapper, recordMapper);
+        order.verify(userMapper).selectByIdForUpdate(2L);
+        order.verify(patientMapper).selectByIdForUpdate(101L);
+        order.verify(recordMapper).selectByIdForUpdate(1001L);
+
+        // 停用用户发起 prepareAnalysis → 401
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 0));
+        assertEquals(401, assertThrows(BusinessException.class,
+                () -> helper.prepareAnalysis(2002L, new TriggerAnalysisReq())).getCode());
+
+        // 锁后 patientId 发生变化 → 409
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 1));
+        MedicalRecord movedPatientRec = buildRecord(1001L, 2L, 2002L, 2, null, null, "DRAFT");
+        movedPatientRec.setPatientId(999L);
+        when(recordMapper.selectByIdForUpdate(1001L)).thenReturn(movedPatientRec);
+        assertEquals(409, assertThrows(BusinessException.class,
+                () -> helper.prepareAnalysis(2002L, new TriggerAnalysisReq())).getCode());
+
+        // saveAnalysisResult：停用前发出的旧请求落库 → 401；交接后旧医生落库 → 403；patientId 变化 → 409
+        MedicalRecord analyzingRec = buildRecord(1001L, 2L, 2002L, 2, null, null, "ANALYZING");
+        AnalysisTxHelper.AnalysisContext ctx = new AnalysisTxHelper.AnalysisContext(
+                analyzingRec, v2, buildPatient(101L, "患者甲"), new PromptTemplate());
+        AiAnalysisPayload payload = new AiAnalysisPayload();
+        payload.setRiskLevel("LOW");
+        DeepSeekClientService.DeepSeekResult aiRes =
+                new DeepSeekClientService.DeepSeekResult(payload, "{}", "REAL", "deepseek-chat", 50);
+
+        when(recordMapper.selectById(1001L)).thenReturn(analyzingRec);
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 0));
+        assertEquals(401, assertThrows(BusinessException.class,
+                () -> helper.saveAnalysisResult(ctx, aiRes, payload, System.currentTimeMillis())).getCode());
+
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 1));
+        MedicalRecord transferred = buildRecord(1001L, 3L, 2002L, 2, null, null, "ANALYZING");
+        when(recordMapper.selectByIdForUpdate(1001L)).thenReturn(transferred);
+        assertEquals(403, assertThrows(BusinessException.class,
+                () -> helper.saveAnalysisResult(ctx, aiRes, payload, System.currentTimeMillis())).getCode());
+
+        MedicalRecord changedPatient = buildRecord(1001L, 2L, 2002L, 2, null, null, "ANALYZING");
+        changedPatient.setPatientId(888L);
+        when(recordMapper.selectByIdForUpdate(1001L)).thenReturn(changedPatient);
+        assertEquals(409, assertThrows(BusinessException.class,
+                () -> helper.saveAnalysisResult(ctx, aiRes, payload, System.currentTimeMillis())).getCode());
+        verify(reportMapper, never()).insert(any(AnalysisReport.class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void lockOrder_aiChatSplitsTwoShortTransactionsAndDiscardsOnRevokeOrDisable() {
+        MedicalRecordMapper recordMapper = mock(MedicalRecordMapper.class);
+        MedicalRecordVersionMapper versionMapper = mock(MedicalRecordVersionMapper.class);
+        PatientInfoMapper patientMapper = mock(PatientInfoMapper.class);
+        AiChatMessageMapper chatMapper = mock(AiChatMessageMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        DeepSeekProperties props = new DeepSeekProperties();
+        props.setMockEnabled(false);
+        DeepSeekClientService deepSeek = mock(DeepSeekClientService.class);
+        AiModelConfigResolver resolver = mock(AiModelConfigResolver.class);
+        PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+        TransactionStatus tx1 = new SimpleTransactionStatus();
+        TransactionStatus tx2 = new SimpleTransactionStatus();
+        when(txManager.getTransaction(any())).thenReturn(tx1, tx2);
+
+        MedicalRecord rec = buildRecord(1001L, 2L, 2002L, 2, null, null, "DRAFT");
+        MedicalRecord transferred = buildRecord(1001L, 3L, 2002L, 2, null, null, "DRAFT");
+        MedicalRecordVersion v2 = buildVersion(2002L, 1001L, 2, "病历正文");
+        PromptTemplate tpl = new PromptTemplate();
+        tpl.setId(1L);
+        tpl.setModelName("deepseek-chat");
+
+        when(recordMapper.selectById(1001L)).thenReturn(rec);
+        when(recordMapper.selectByIdForUpdate(1001L)).thenReturn(rec, transferred);
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 1));
+        when(patientMapper.selectByIdForUpdate(101L)).thenReturn(buildPatient(101L, "李患者"));
+        when(versionMapper.selectById(2002L)).thenReturn(v2);
+        when(resolver.resolveActiveTemplate(null)).thenReturn(tpl);
+        when(resolver.resolveEffectiveModel(tpl)).thenReturn(
+                new AiModelConfigResolver.EffectiveModel("deepseek-chat", "TEMPLATE", "模板", 1L, "默认", "deepseek-chat"));
+        AtomicInteger idSeq = new AtomicInteger(100);
+        when(chatMapper.insert(any(AiChatMessage.class))).thenAnswer(inv -> {
+            inv.getArgument(0, AiChatMessage.class).setId((long) idSeq.incrementAndGet());
+            return 1;
+        });
+        when(chatMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        when(deepSeek.chat(any(), eq("deepseek-chat"), any())).thenReturn(
+                new DeepSeekClientService.ChatResult("回复", "REAL", "deepseek-chat"));
+
+        AiChatServiceImpl service = new AiChatServiceImpl(
+                recordMapper, versionMapper, patientMapper, chatMapper, userMapper, props, deepSeek, resolver, txManager);
+        SendChatReq req = new SendChatReq();
+        req.setVersionId(2002L);
+        req.setQuestion("请总结病情");
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.sendChat(1001L, req));
+        assertEquals(403, ex.getCode());
+
+        // 短事务1必须在 AI 调用前提交释放行锁，短事务2在 AI 调用后开启并因 403 回滚，仅插入 userMsg
+        InOrder order = inOrder(txManager, userMapper, patientMapper, recordMapper, deepSeek);
+        order.verify(txManager).getTransaction(any());
+        order.verify(userMapper).selectByIdForUpdate(2L);
+        order.verify(patientMapper).selectByIdForUpdate(101L);
+        order.verify(recordMapper).selectByIdForUpdate(1001L);
+        order.verify(txManager).commit(tx1);
+        order.verify(deepSeek).chat(any(), eq("deepseek-chat"), any());
+        order.verify(txManager).getTransaction(any());
+        order.verify(userMapper).selectByIdForUpdate(2L);
+        order.verify(patientMapper).selectByIdForUpdate(101L);
+        order.verify(recordMapper).selectByIdForUpdate(1001L);
+        order.verify(txManager).rollback(tx2);
+        verify(chatMapper, times(1)).insert(any(AiChatMessage.class));
+
+        // clearChats 锁后用户停用 → 401 且不删除消息
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 0));
+        assertEquals(401, assertThrows(BusinessException.class, () -> service.clearChats(1001L)).getCode());
+        verify(chatMapper, never()).delete(any());
+    }
+
+    @Test
+    void lockOrder_reviewServiceEnforcesOrderAndPostLockChecks() {
+        AnalysisReportMapper reportMapper = mock(AnalysisReportMapper.class);
+        QcIssueMapper qcMapper = mock(QcIssueMapper.class);
+        MedicalRecordMapper recordMapper = mock(MedicalRecordMapper.class);
+        MedicalRecordVersionMapper versionMapper = mock(MedicalRecordVersionMapper.class);
+        PatientInfoMapper patientMapper = mock(PatientInfoMapper.class);
+        SysUserMapper userMapper = mock(SysUserMapper.class);
+        ReviewServiceImpl service = new ReviewServiceImpl(
+                reportMapper, qcMapper, recordMapper, versionMapper,
+                patientMapper, userMapper, new ObjectMapper());
+
+        MedicalRecord rec = buildRecord(1001L, 2L, 2002L, 2, 3001L, "HIGH", "PENDING_REVIEW");
+        AnalysisReport report = buildReport(3001L, 1001L, 2002L, "PENDING_REVIEW", "HIGH", 70);
+        when(reportMapper.selectById(3001L)).thenReturn(report);
+        when(recordMapper.selectById(1001L)).thenReturn(rec);
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 1));
+        when(patientMapper.selectByIdForUpdate(101L)).thenReturn(buildPatient(101L, "测试患者"));
+        when(recordMapper.selectByIdForUpdate(1001L)).thenReturn(rec);
+        when(qcMapper.selectCount(any())).thenReturn(1L);
+
+        SubmitReviewReq req = new SubmitReviewReq();
+        req.setDoctorComment("复核意见");
+        BusinessException highEx = assertThrows(BusinessException.class, () -> service.submitReview(3001L, req));
+        assertEquals(409, highEx.getCode());
+        assertEquals("尚有未处理的严重(HIGH)质控缺陷，请先处置后再归档", highEx.getMessage());
+
+        InOrder order = inOrder(userMapper, patientMapper, recordMapper);
+        order.verify(userMapper).selectByIdForUpdate(2L);
+        order.verify(patientMapper).selectByIdForUpdate(101L);
+        order.verify(recordMapper).selectByIdForUpdate(1001L);
+
+        // 停用 → 401；患者已删 → 404；锁后 patientId 变更 → 409；交接 → 403
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 0));
+        assertEquals(401, assertThrows(BusinessException.class, () -> service.submitReview(3001L, req)).getCode());
+
+        when(userMapper.selectByIdForUpdate(2L)).thenReturn(buildUser(2L, "DOCTOR", 1));
+        when(patientMapper.selectByIdForUpdate(101L)).thenReturn(null);
+        assertEquals(404, assertThrows(BusinessException.class, () -> service.submitReview(3001L, req)).getCode());
+
+        when(patientMapper.selectByIdForUpdate(101L)).thenReturn(buildPatient(101L, "测试患者"));
+        MedicalRecord movedPatient = buildRecord(1001L, 2L, 2002L, 2, 3001L, "HIGH", "PENDING_REVIEW");
+        movedPatient.setPatientId(999L);
+        when(recordMapper.selectByIdForUpdate(1001L)).thenReturn(movedPatient);
+        assertEquals(409, assertThrows(BusinessException.class, () -> service.submitReview(3001L, req)).getCode());
+
+        MedicalRecord handedOver = buildRecord(1001L, 3L, 2002L, 2, 3001L, "HIGH", "PENDING_REVIEW");
+        when(recordMapper.selectByIdForUpdate(1001L)).thenReturn(handedOver);
+        assertEquals(403, assertThrows(BusinessException.class, () -> service.submitReview(3001L, req)).getCode());
     }
 
     @Test

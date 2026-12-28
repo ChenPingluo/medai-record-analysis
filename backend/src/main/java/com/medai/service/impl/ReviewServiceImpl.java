@@ -112,9 +112,9 @@ public class ReviewServiceImpl implements ReviewService {
         if (issue == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "质控问题不存在");
         }
-        // 先校验权限，避免未授权请求持有行锁
-        ReportContext initialCtx = checkReportAccess(issue.getReportId());
-        MedicalRecord lockedRecord = lockAndCheckRecord(initialCtx.record().getId());
+        // 先无锁预读定位病历与患者 ID，再按 sys_user → patient_info → medical_record 顺序加锁复核
+        MedicalRecord initialRecord = locateReportRecord(issue.getReportId());
+        MedicalRecord lockedRecord = lockAndCheckRecord(initialRecord.getId(), initialRecord.getPatientId());
         AnalysisReport freshReport = reloadAndCheckReport(issue.getReportId(), lockedRecord.getId());
         validateReportWritable(freshReport, lockedRecord, true);
 
@@ -154,9 +154,9 @@ public class ReviewServiceImpl implements ReviewService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public SubmitReviewVO submitReview(Long reportId, SubmitReviewReq req) {
-        // 先校验权限，避免未授权请求持有行锁
-        ReportContext initialCtx = checkReportAccess(reportId);
-        MedicalRecord record = lockAndCheckRecord(initialCtx.record().getId());
+        // 先无锁预读定位病历与患者 ID，再按 sys_user → patient_info → medical_record 顺序加锁复核
+        MedicalRecord initialRecord = locateReportRecord(reportId);
+        MedicalRecord record = lockAndCheckRecord(initialRecord.getId(), initialRecord.getPatientId());
         AnalysisReport report = reloadAndCheckReport(reportId, record.getId());
         validateReportWritable(report, record, false);
 
@@ -216,13 +216,46 @@ public class ReviewServiceImpl implements ReviewService {
         return new SubmitReviewVO(report.getId(), record.getId(), "REVIEWED", now);
     }
 
-    /** 加行锁读取病历并复核数据归属权。 */
-    private MedicalRecord lockAndCheckRecord(Long recordId) {
+    /** 无锁预读定位报告关联病历（仅校验存在性，权限以锁后复核为准）。 */
+    private MedicalRecord locateReportRecord(Long reportId) {
+        if (reportId == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "分析报告不存在");
+        }
+        AnalysisReport report = analysisReportMapper.selectById(reportId);
+        if (report == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "分析报告不存在");
+        }
+        MedicalRecord record = medicalRecordMapper.selectById(report.getRecordId());
+        if (record == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "关联病历不存在");
+        }
+        return record;
+    }
+
+    /** 按 sys_user → patient_info → medical_record 顺序加行锁并复核账号启用状态、患者存在性、patientId 一致性与数据归属权。 */
+    private MedicalRecord lockAndCheckRecord(Long recordId, Long initialPatientId) {
+        Long userId = UserContext.getUserId();
+        if (userId == null) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED, "登录已过期或未登录");
+        }
+        SysUser dbUser = sysUserMapper.selectByIdForUpdate(userId);
+        if (dbUser == null || Integer.valueOf(0).equals(dbUser.getStatus())) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED, "账号已被禁用或不存在，请重新登录");
+        }
+        if (initialPatientId != null) {
+            PatientInfo lockedPatient = patientInfoMapper.selectByIdForUpdate(initialPatientId);
+            if (lockedPatient == null) {
+                throw new BusinessException(ErrorCode.NOT_FOUND, "关联患者不存在或已删除");
+            }
+        }
         MedicalRecord locked = medicalRecordMapper.selectByIdForUpdate(recordId);
         if (locked == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "关联病历不存在");
         }
-        if (!UserContext.isAdmin() && !Objects.equals(locked.getDoctorId(), UserContext.getUserId())) {
+        if (!Objects.equals(initialPatientId, locked.getPatientId())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "病历关联患者已变更，请刷新后重试");
+        }
+        if (!"ADMIN".equals(dbUser.getRole()) && !Objects.equals(locked.getDoctorId(), userId)) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "无权访问该数据");
         }
         return locked;
