@@ -278,7 +278,8 @@ public class DeepSeekClientServiceImpl implements DeepSeekClientService {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", modelName);
         body.put("temperature", temperature);
-        body.put("max_tokens", 2500);
+        // 推理型模型会先消耗 reasoning tokens，预留足够额度避免正文 JSON 被截断
+        body.put("max_tokens", 8192);
         body.put("response_format", Map.of("type", "json_object"));
         List<Map<String, String>> messages = new ArrayList<>();
         messages.add(Map.of("role", "system", "content", systemPrompt));
@@ -304,7 +305,7 @@ public class DeepSeekClientServiceImpl implements DeepSeekClientService {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", resolvedModel);
         body.put("temperature", temperature != null ? temperature.doubleValue() : 0.3);
-        body.put("max_tokens", 1500);
+        body.put("max_tokens", 8192);
         // 注意：对话问答严禁传 response_format=json_object，否则模型无法正常输出自然语言回复
         body.put("messages", messages == null ? List.of() : messages);
 
