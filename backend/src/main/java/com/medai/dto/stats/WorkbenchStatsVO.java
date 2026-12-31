@@ -40,7 +40,7 @@ public class WorkbenchStatsVO implements Serializable {
         private Long pendingReviewCount = 0L;
         private Long reviewedCount = 0L;
         private Long highRiskCount = 0L;
-        private Double avgQcScore = 100.0;
+        private Double avgQcScore;
     }
 
     /**

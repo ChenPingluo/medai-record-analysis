@@ -1,25 +1,26 @@
 <template>
   <div class="record-edit-page" v-loading="pageLoading">
-    <!-- 顶部信息栏与表单卡片 -->
-    <div class="page-card">
-      <div class="page-header-bar">
-        <div class="header-left">
-          <el-button @click="router.push('/records')">
-            <el-icon style="margin-right: 4px"><ArrowLeft /></el-icon>返回列表
-          </el-button>
-          <h2 class="page-title">{{ pageTitle }}</h2>
-          <status-tag v-if="isEdit" :status="form.status" />
-        </div>
-        <div class="header-right">
-          <el-button v-if="isEdit" :icon="'Clock'" @click="openVersionDrawer">
-            历史版本 (v{{ form.currentVersionNo || 1 }})
-          </el-button>
-          <el-button type="primary" :loading="saving || postAnalyzing" :disabled="uploading" @click="handleSave">
-            <el-icon v-if="!(saving || postAnalyzing)" style="margin-right: 4px"><Check /></el-icon>保存
-          </el-button>
-        </div>
+    <header class="page-head">
+      <div class="head-left">
+        <button type="button" class="back-link" aria-label="返回" @click="router.push('/records')">
+          <el-icon><ArrowLeft /></el-icon>
+          <span>返回</span>
+        </button>
+        <span class="head-sep" aria-hidden="true">/</span>
+        <h1 class="head-title">{{ pageTitle }}</h1>
+        <status-tag v-if="isEdit" :status="form.status" />
       </div>
+      <div class="head-right">
+        <el-button text v-if="isEdit" :icon="'Clock'" @click="openVersionDrawer">
+          历史版本
+        </el-button>
+        <el-button type="primary" size="small" class="primary-cta" :loading="saving || postAnalyzing" :disabled="uploading" @click="handleSave">
+          <el-icon v-if="!(saving || postAnalyzing)" style="margin-right: 4px"><Check /></el-icon>保存
+        </el-button>
+      </div>
+    </header>
 
+    <div class="page-card">
       <!-- 管理员代录归属提示 / 异常归属拦截提醒（F01 / R02） -->
       <el-alert
         v-if="adminProxyOwnerAlert"
@@ -48,7 +49,7 @@
         患者过敏史提醒：{{ allergyAlertText }}（病历书写与用药计划请重点规避过敏/不耐受药物）
       </div>
 
-      <el-form ref="formRef" :model="form" :rules="rules" label-position="top" class="record-form">
+      <el-form ref="formRef" :model="form" :rules="rules" label-position="top" hide-required-asterisk class="record-form">
         <el-row :gutter="16">
           <el-col :xs="24" :sm="12" :md="6">
             <el-form-item label="关联患者" prop="patientId">
@@ -72,7 +73,7 @@
             </el-form-item>
           </el-col>
 
-          <el-col :xs="24" :sm="12" :md="5">
+          <el-col :xs="24" :sm="12" :md="6">
             <el-form-item label="就诊科室" prop="department">
               <el-select
                 v-model="form.department"
@@ -88,7 +89,7 @@
             </el-form-item>
           </el-col>
 
-          <el-col :xs="24" :sm="12" :md="5">
+          <el-col :xs="24" :sm="12" :md="6">
             <el-form-item label="就诊类型" prop="visitType">
               <el-select v-model="form.visitType" style="width: 100%">
                 <el-option label="门诊 (OUTPATIENT)" value="OUTPATIENT" />
@@ -98,7 +99,7 @@
             </el-form-item>
           </el-col>
 
-          <el-col :xs="24" :sm="12" :md="4">
+          <el-col :xs="24" :sm="12" :md="6">
             <el-form-item label="就诊日期" prop="visitDate">
               <el-date-picker
                 v-model="form.visitDate"
@@ -107,14 +108,6 @@
                 placeholder="请选择就诊日期"
                 style="width: 100%"
               />
-            </el-form-item>
-          </el-col>
-
-          <el-col :xs="24" :md="4">
-            <el-form-item label="版本状态">
-              <div class="version-badge-box">
-                <el-tag type="primary" effect="plain">当前 v{{ form.currentVersionNo || 1 }}</el-tag>
-              </div>
             </el-form-item>
           </el-col>
 
@@ -131,10 +124,7 @@
           </el-col>
         </el-row>
       </el-form>
-    </div>
 
-    <!-- 文档上传与原文编辑卡片 -->
-    <div class="page-card">
       <div class="section-title-row">
         <span class="section-title">病历原文录入</span>
         <span class="char-count">当前原文 {{ (form.rawContent || '').length }} 字</span>
@@ -152,37 +142,30 @@
           class="record-uploader"
         >
           <div class="upload-inner">
-            <el-icon :size="30" color="#1677ff"><UploadFilled /></el-icon>
+            <el-icon :size="24" color="#0d827a"><UploadFilled /></el-icon>
             <div class="upload-main-text">
               点击或拖拽文件到此上传，自动提取文本回填下方原文框
             </div>
             <div class="upload-sub-text">支持 .txt / .pdf / .docx（单文件 ≤ 10MB）</div>
           </div>
         </el-upload>
-        <div class="upload-meta-bar">
-          <span>
-            录入方式：
-            <el-tag size="small" effect="plain" :type="form.sourceType === 'FILE_UPLOAD' ? 'success' : 'info'">
-              {{ form.sourceType === 'FILE_UPLOAD' ? '文件上传解析' : '手动录入' }}
-            </el-tag>
-          </span>
-          <span v-if="form.fileName" class="file-name-text">来源文件：{{ form.fileName }}</span>
-          <span class="upload-hint">提示：图片扫描版 PDF 无文字层无法直接解析，请切换手动粘贴文本</span>
+        <div v-if="form.fileName" class="upload-meta-bar">
+          <span class="file-name-text">已导入文件：{{ form.fileName }}</span>
         </div>
       </div>
 
-      <el-form ref="rawFormRef" :model="form" :rules="rules" label-position="top">
-        <el-form-item label="病历原文内容（支持直接粘贴或修改）" prop="rawContent">
+      <el-form ref="rawFormRef" :model="form" :rules="rules" label-position="top" hide-required-asterisk class="record-form">
+        <el-form-item label="病历原文内容" prop="rawContent">
           <el-input
             v-model="form.rawContent"
             type="textarea"
-            :rows="16"
+            :rows="13"
             class="raw-textarea"
             placeholder="请粘贴完整病历原文，建议包含：主诉、现病史、既往史、过敏史、体格检查、辅助检查、初步诊断与处理计划等段落..."
           />
         </el-form-item>
 
-        <el-form-item v-if="isEdit" label="本次修订说明（原文变化生成新版本时记录）" prop="changeNote">
+        <el-form-item v-if="isEdit" label="本次修订说明（选填）" prop="changeNote">
           <el-input
             v-model="form.changeNote"
             maxlength="255"
@@ -194,15 +177,8 @@
       </el-form>
 
       <div class="bottom-action-bar">
-        <span class="version-rule-tip">
-          {{
-            isEdit
-              ? '保存规则：原文未修改时不生成冗余版本；原文修改后自动生成新版本并将病历状态重置为待分析（DRAFT）'
-              : '保存后将自动创建 v1 初始版本并生成病历编号'
-          }}
-        </span>
         <div class="bottom-buttons">
-          <el-button :disabled="saving || postAnalyzing" @click="router.push('/records')">取消</el-button>
+          <el-button text :disabled="saving || postAnalyzing" @click="router.push('/records')">取消</el-button>
           <el-button type="primary" :loading="saving || postAnalyzing" :disabled="uploading" @click="handleSave">
             {{ isEdit ? '保存病历' : '保存并创建病历' }}
           </el-button>
@@ -230,17 +206,9 @@
                   <div class="version-item-head">
                     <div>
                       <strong>v{{ item.versionNo }}</strong>
-                      <el-tag
-                        v-if="isCurrentVersion(item)"
-                        type="success"
-                        size="small"
-                        effect="light"
-                        style="margin-left: 8px"
-                      >
-                        当前版本
-                      </el-tag>
+                      <span v-if="isCurrentVersion(item)"> · 当前版本</span>
                     </div>
-                    <el-tag v-if="item.reportId" size="small" type="warning" effect="plain">已有报告</el-tag>
+                    <span v-if="item.reportId">已有报告</span>
                     <span v-else class="no-report-text">未分析</span>
                   </div>
                   <div class="version-item-note">{{ item.changeNote || '无修订说明' }}</div>
@@ -260,7 +228,7 @@
                 v-if="activeVersion.reportId"
                 type="primary"
                 size="small"
-                plain
+                text
                 @click="goVersionReport(activeVersion)"
               >
                 查看该版本分析报告
@@ -333,6 +301,7 @@ import {
   updateRecord
 } from '../api/record'
 import { useAuthStore } from '../stores/auth'
+import { isRepeatAnalysisConflict } from '../utils/analysisConflict'
 
 const route = useRoute()
 const router = useRouter()
@@ -351,9 +320,7 @@ const departmentOptions = [
 const recordId = computed(() => (route.params.id ? String(route.params.id) : ''))
 const isEdit = computed(() => !!recordId.value)
 
-const pageTitle = computed(() =>
-  isEdit.value ? `病历编辑（当前 v${form.currentVersionNo || 1}）` : '新建病历录入'
-)
+const pageTitle = computed(() => (isEdit.value ? '编辑病历' : '新建病历'))
 
 const formRef = ref(null)
 const rawFormRef = ref(null)
@@ -675,7 +642,7 @@ async function runAnalysisAndNavigate(targetRecordId, versionId) {
     }
     return true
   } catch (err) {
-    if (err.code === 409) {
+    if (isRepeatAnalysisConflict(err)) {
       try {
         await ElMessageBox.confirm(err.message || '该版本已存在分析报告，是否确认重新分析？', '重复分析确认', {
           confirmButtonText: '确认重新分析',
@@ -905,57 +872,118 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.header-left,
-.header-right {
+.record-edit-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 36px;
+}
+
+.head-left,
+.head-right {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+}
+
+.back-link {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary, #4d656d);
+  font-family: inherit;
+  font-size: var(--font-sm, 13px);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 4px 0;
+  border-radius: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.back-link:hover {
+  color: var(--text-main, #10242d);
+  background: #ededed;
+}
+
+.head-sep {
+  color: #c5d1d2;
+  flex-shrink: 0;
+}
+
+.head-title {
+  margin: 0;
+  font-size: var(--font-md, 16px);
+  font-weight: 600;
+  color: var(--text-main, #10242d);
+  white-space: nowrap;
+}
+
+.primary-cta {
+  height: 30px;
+  padding: 0 14px;
 }
 
 .allergy-alert-bar {
-  background-color: #fff1f0;
-  border: 1px solid #ffa39e;
-  color: #cf1322;
+  background-color: transparent;
+  border: none;
+  color: #b83b3b;
   border-radius: 6px;
-  padding: 8px 12px;
-  font-size: 13px;
+  padding: 6px 0;
+  font-size: var(--font-sm);
   margin-bottom: 14px;
 }
 
 .field-tip {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: #8c9bad;
   margin-top: 4px;
   line-height: 1.4;
-}
-
-.version-badge-box {
-  height: 32px;
-  display: flex;
-  align-items: center;
 }
 
 .record-form :deep(.el-form-item) {
   margin-bottom: 14px;
 }
 
+.record-form :deep(.el-form-item__label) {
+  font-family: var(--font-sans);
+  font-size: var(--font-sm);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.record-form :deep(.el-date-editor.el-input),
+.record-form :deep(.el-date-editor.el-input__wrapper) {
+  width: 100%;
+}
+
 .section-title-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 12px;
+  margin: 4px 0 10px;
 }
 
 .section-title {
-  font-size: 15px;
+  font-size: var(--font-base);
   font-weight: 600;
-  color: #1f2d3d;
+  color: var(--text-main);
 }
 
 .char-count {
-  font-size: 13px;
-  color: #1677ff;
-  font-weight: 600;
+  font-size: var(--font-sm);
+  color: var(--primary-color);
+  font-weight: 500;
 }
 
 .upload-wrapper {
@@ -969,72 +997,70 @@ onMounted(() => {
 
 .record-uploader :deep(.el-upload-dragger) {
   width: 100%;
-  background: #f0f7ff;
-  border: 1px dashed #91caff;
-  padding: 20px 16px;
-  transition: border-color 0.2s ease;
+  background: #f5f7f7;
+  border: none;
+  padding: 12px 16px;
+  transition: background-color 0.2s ease;
 }
 
 .record-uploader :deep(.el-upload-dragger:hover) {
-  border-color: #1677ff;
+  background: #edf1f0;
 }
 
 .upload-inner {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 10px;
 }
 
 .upload-main-text {
-  font-size: 14px;
-  color: #0958d9;
+  font-size: var(--font-base);
+  color: #0b6d67;
   font-weight: 500;
 }
 
 .upload-sub-text {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: #5c6b7f;
 }
 
 .upload-meta-bar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 14px;
-  margin-top: 10px;
-  font-size: 12px;
-  color: #5c6b7f;
+  margin-top: 8px;
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
 }
 
 .file-name-text {
-  color: #1f2d3d;
+  color: var(--text-main);
 }
 
-.upload-hint {
-  color: #8c9bad;
-  margin-left: auto;
+.record-form :deep(.el-input__inner),
+.raw-textarea :deep(textarea) {
+  font-family: var(--font-sans);
+  font-size: var(--font-base);
 }
 
 .raw-textarea :deep(textarea) {
-  font-family: 'Consolas', 'Courier New', 'Microsoft YaHei', monospace;
-  font-size: 14px;
   line-height: 1.75;
-  color: #1f2d3d;
+  color: var(--text-main);
 }
 
 .bottom-action-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
-  flex-wrap: wrap;
   padding-top: 4px;
 }
 
-.version-rule-tip {
-  font-size: 12px;
-  color: #8c9bad;
+.bottom-buttons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .timeline-scroll-box {
@@ -1044,7 +1070,6 @@ onMounted(() => {
 }
 
 .version-item-card {
-  border: 1px solid #e8ecf2;
   border-radius: 8px;
   padding: 10px 12px;
   cursor: pointer;
@@ -1053,12 +1078,11 @@ onMounted(() => {
 }
 
 .version-item-card:hover {
-  border-color: #91caff;
+  background: #f6f8f8;
 }
 
 .version-item-card.active {
-  border-color: #1677ff;
-  background: #f0f7ff;
+  background: #edf3f2;
 }
 
 .version-item-head {
@@ -1068,20 +1092,20 @@ onMounted(() => {
 }
 
 .version-item-note {
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: #1f2d3d;
   margin: 6px 0 4px;
 }
 
 .version-item-meta,
 .no-report-text {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: #8c9bad;
 }
 
 .version-detail-box {
   margin-top: 12px;
-  border-top: 1px solid #e8ecf2;
+  border-top: 1px solid var(--border-color);
   padding-top: 12px;
 }
 
@@ -1090,14 +1114,13 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 8px;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 600;
   color: #1f2d3d;
 }
 
 .raw-preview {
   background: #f8fafc;
-  border: 1px solid #e8ecf2;
   border-radius: 8px;
   padding: 12px;
   margin: 0;
@@ -1105,8 +1128,8 @@ onMounted(() => {
   overflow-y: auto;
   white-space: pre-wrap;
   word-break: break-word;
-  font-family: 'Consolas', 'Courier New', monospace;
-  font-size: 12.5px;
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
   line-height: 1.65;
   color: #1f2d3d;
 }
@@ -1118,7 +1141,6 @@ onMounted(() => {
 }
 
 .conflict-pane {
-  border: 1px solid #e8ecf2;
   border-radius: 8px;
   padding: 10px 12px;
   background: #fafbfc;
@@ -1126,7 +1148,6 @@ onMounted(() => {
 }
 
 .conflict-pane.latest {
-  border-color: #91caff;
   background: #f0f7ff;
 }
 
@@ -1134,14 +1155,14 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 600;
   color: #1f2d3d;
   margin-bottom: 6px;
 }
 
 .conflict-meta {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: #5c6b7f;
   margin-bottom: 8px;
   line-height: 1.5;
@@ -1154,11 +1175,10 @@ onMounted(() => {
   white-space: pre-wrap;
   word-break: break-word;
   background: #ffffff;
-  border: 1px solid #e8ecf2;
   border-radius: 6px;
   padding: 10px;
-  font-family: 'Consolas', 'Courier New', monospace;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
   line-height: 1.6;
   color: #1f2d3d;
 }

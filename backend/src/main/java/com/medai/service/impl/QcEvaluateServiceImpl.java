@@ -11,7 +11,6 @@ import com.medai.entity.QcIssue;
 import com.medai.mapper.AnalysisReportMapper;
 import com.medai.mapper.QcIssueMapper;
 import com.medai.service.QcEvaluateService;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,7 +28,6 @@ import java.util.Locale;
  * <p>负责将确定性规则引擎（QcRuleEngine）结果与 DeepSeek 语义质控项合并、按标题/规则语义去重、
  * 用 TextMatchUtil 定位原文偏移、计算 0~100 质控分，并将结果持久化至 qc_issue 与 analysis_report.qc_summary_score。</p>
  */
-@Slf4j
 @Service
 @Primary
 public class QcEvaluateServiceImpl implements QcEvaluateService {
@@ -113,7 +111,7 @@ public class QcEvaluateServiceImpl implements QcEvaluateService {
         // 按严重度（高→中→低）排序后落库，前端与返回列表顺序一致
         merged.sort(Comparator.comparingInt((QcIssue q) -> severityRank(q.getSeverity())));
 
-        // 持久化到数据库：独立容错，绝不让质控落库异常中断成员 C 的分析主流程
+        // 与报告同事务提交，不能在明细保存失败时留下无明细的分数
         if (reportId != null) {
             try {
                 qcIssueMapper.delete(Wrappers.lambdaQuery(QcIssue.class).eq(QcIssue::getReportId, reportId));
@@ -124,7 +122,7 @@ public class QcEvaluateServiceImpl implements QcEvaluateService {
                 updateWrapper.eq("id", reportId).set("qc_summary_score", score);
                 analysisReportMapper.update(null, updateWrapper);
             } catch (Exception e) {
-                log.error("质控问题落库失败 (reportId={}, score={}): {}", reportId, score, e.getMessage(), e);
+                throw new IllegalStateException("质控明细保存失败", e);
             }
         }
 

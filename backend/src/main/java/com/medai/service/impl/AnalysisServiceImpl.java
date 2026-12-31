@@ -187,7 +187,7 @@ public class AnalysisServiceImpl implements AnalysisService {
         vo.setRecordNo(record.getRecordNo());
         vo.setRecordTitle(record.getTitle());
         vo.setVersionId(report.getVersionId());
-        vo.setVersionNo(version != null ? version.getVersionNo() : record.getCurrentVersionNo());
+        vo.setVersionNo(version != null ? version.getVersionNo() : null);
         vo.setRawContent(version != null ? version.getRawContent() : "");
 
         PatientInfo patient = record.getPatientId() != null
@@ -212,7 +212,7 @@ public class AnalysisServiceImpl implements AnalysisService {
         vo.setStructured(parseStructured(report.getStructuredJson()));
         vo.setDiagnoses(parseDiagnoses(report.getDiagnosisJson()));
         vo.setSuggestions(parseSuggestions(report.getSuggestionsJson()));
-        vo.setQcSummaryScore(report.getQcSummaryScore());
+        vo.setQcSummaryScore(AnalysisReportMetrics.score(report));
         vo.setQcIssues(loadSortedQcIssues(reportId));
 
         vo.setRevisedStructured(parseRevised(report.getRevisedStructuredJson()));
@@ -223,7 +223,7 @@ public class AnalysisServiceImpl implements AnalysisService {
             vo.setReviewedByName(reviewer != null ? reviewer.getRealName() : null);
         }
         vo.setReviewedAt(report.getReviewedAt());
-        vo.setDurationMs(report.getDurationMs());
+        vo.setDurationMs(AnalysisReportMetrics.duration(report));
         vo.setCreatedAt(report.getCreatedAt());
         return vo;
     }

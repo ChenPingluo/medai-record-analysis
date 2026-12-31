@@ -151,17 +151,13 @@ public class StatsServiceImpl implements StatsService {
         }
         overview.setTotalPatients(patientCount != null ? patientCount : 0L);
 
-        List<Integer> scores = effectiveReportByRecord.values().stream()
-                .map(AnalysisReport::getQcSummaryScore)
+        // 空样本保留 null，区分无评分和实际满分。
+        effectiveReportByRecord.values().stream()
+                .map(AnalysisReportMetrics::score)
                 .filter(Objects::nonNull)
-                .collect(Collectors.toList());
-        if (scores.isEmpty()) {
-            // 无有效质控报告时默认满分，表示当前无扣分缺陷
-            overview.setAvgQcScore(100.0);
-        } else {
-            double avg = scores.stream().mapToInt(Integer::intValue).average().orElse(100.0);
-            overview.setAvgQcScore(Math.round(avg * 10.0) / 10.0);
-        }
+                .mapToInt(Integer::intValue)
+                .average()
+                .ifPresent(avg -> overview.setAvgQcScore(Math.round(avg * 10.0) / 10.0));
         return overview;
     }
 

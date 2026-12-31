@@ -1,31 +1,32 @@
 <template>
   <div class="disclaimer-banner no-print" role="note">
     <el-icon class="disclaimer-icon"><InfoFilled /></el-icon>
-    <span>医疗 AI 辅助声明：DeepSeek 分析结果与质控建议仅供临床参考，不能替代执业医师的最终临床诊断与处方决策。</span>
+    <span>AI 分析结果与质控建议仅供临床辅助参考，不能替代执业医师的最终诊断与处方决策。</span>
   </div>
 </template>
 
 <script setup>
-// 全局医疗 AI 免责声明横幅（分析页与复核页顶部常驻展示）
+// 医疗 AI 合规免责提示（轻盈低噪样式，分析页与复核页顶部常驻）
 </script>
 
 <style scoped>
 .disclaimer-banner {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  margin-bottom: 12px;
-  background-color: #e6f4ff;
-  border: 1px solid #91caff;
-  border-radius: 6px;
-  color: #0958d9;
-  font-size: 13px;
-  line-height: 1.5;
+  gap: 6px;
+  padding: 5px 12px;
+  margin-bottom: 10px;
+  background-color: #eef4f3;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  color: #536b70;
+  font-size: var(--font-xs);
+  line-height: 1.4;
 }
 
 .disclaimer-icon {
-  font-size: 16px;
+  font-size: var(--font-base);
+  color: #0d827a;
   flex-shrink: 0;
 }
 </style>

@@ -1,23 +1,20 @@
 <template>
-  <div class="analysis-page">
-    <!-- 医疗 AI 合规免责声明（顶部常驻） -->
-    <disclaimer-banner />
-
-    <!-- 顶部工具条卡片 -->
-    <div class="page-card toolbar-card no-print">
-      <div class="toolbar-left">
-        <el-button @click="goBack">
+  <div class="analysis-page" v-loading="pageLoading">
+    <!-- 极简单行页头：返回 + 标题 + 版本 + 唯一状态 + 单一主操作 + 低频菜单 -->
+    <header class="page-head no-print">
+      <div class="head-left">
+        <button type="button" class="back-link" aria-label="返回" @click="goBack">
           <el-icon><ArrowLeft /></el-icon>
           <span>返回</span>
-        </el-button>
-        <div class="record-title-wrap">
-          <div class="record-title" :title="displayTitle">{{ displayTitle }}</div>
-          <div v-if="recordNoText" class="record-no">病历号：{{ recordNoText }}</div>
-        </div>
+        </button>
+        <span class="head-sep" aria-hidden="true">/</span>
+        <h1 class="head-title" :title="displayTitle">{{ displayTitle }}</h1>
         <el-select
-          v-model="selectedVersionId"
+          :model-value="selectedVersionId"
+          size="small"
           class="version-select"
-          placeholder="选择病历版本"
+          :disabled="analyzing || pageLoading"
+          aria-label="病历版本"
           @change="handleVersionChange"
         >
           <el-option
@@ -29,428 +26,488 @@
         </el-select>
       </div>
 
-      <div class="toolbar-badges">
-        <status-tag :status="displayStatusTag" />
-        <risk-tag v-if="report && report.riskLevel" :level="report.riskLevel" />
-        <el-tag
-          v-if="report"
-          :type="report.source === 'MOCK' ? 'warning' : 'success'"
-          effect="plain"
-          size="small"
-        >
-          {{ report.source === 'MOCK' ? 'Mock 演示' : (report.source === 'REAL' ? 'DeepSeek 实时' : report.source) }}
-        </el-tag>
-        <span v-if="report && report.modelName" class="meta-text">模型：{{ report.modelName }}</span>
-        <span v-else-if="modelPreviewInfo && modelPreviewInfo.modelName" class="meta-text">
-          生效模型：{{ modelPreviewInfo.modelName }}（{{ modelPreviewInfo.modelSourceLabel }}）
+      <div class="head-right">
+        <span class="head-status" :class="statusToneClass">
+          <el-icon v-if="report && String(report.riskLevel).toUpperCase() === 'HIGH'" class="status-icon">
+            <WarningFilled />
+          </el-icon>
+          <span>{{ statusSummaryText }}</span>
         </span>
-        <span v-if="durationText" class="meta-text">耗时：{{ durationText }}</span>
-      </div>
 
-      <div class="toolbar-actions">
-        <el-tooltip
-          :disabled="!isHistoricalVersion"
-          content="仅支持对病历当前最新版本发起分析"
-          placement="bottom"
-        >
-          <span>
-            <el-button
-              type="primary"
-              :loading="analyzing"
-              :disabled="isHistoricalVersion"
-              @click="handleAnalyze"
-            >
-              <el-icon v-if="!analyzing"><Refresh /></el-icon>
-              <span>{{ analyzeButtonText }}</span>
-            </el-button>
-          </span>
-        </el-tooltip>
-        <el-button plain :disabled="!selectedVersionId" @click="openInputPreview">
-          <el-icon><View /></el-icon>
-          <span>脱敏预览</span>
-        </el-button>
-        <el-button type="primary" plain @click="openChatDrawer">
+        <button type="button" class="ghost-action" :disabled="pageLoading || loadFailed || !selectedVersionId" @click="openChatDrawer">
           <el-icon><ChatDotRound /></el-icon>
-          <span>AI 病历助手</span>
-        </el-button>
+          <span>AI 助手</span>
+        </button>
+
+        <el-dropdown trigger="click" @command="handleMoreCommand">
+          <button type="button" class="icon-more-btn" aria-label="更多操作" title="更多操作">
+            <el-icon><MoreFilled /></el-icon>
+          </button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item
+                v-if="report && !failMessage"
+                command="analyze"
+                :disabled="analyzing || isHistoricalVersion"
+              >
+                <el-icon><Refresh /></el-icon>{{ analyzeButtonText }}
+              </el-dropdown-item>
+              <el-dropdown-item command="preview" :disabled="loadFailed || !selectedVersionId">
+                <el-icon><View /></el-icon>脱敏预览
+              </el-dropdown-item>
+              <el-dropdown-item command="export" :disabled="!report">
+                <el-icon><Download /></el-icon>导出报告 (Markdown)
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+
         <el-button
-          type="success"
-          plain
-          :disabled="!report"
+          v-if="report"
+          type="primary"
+          size="small"
+          class="primary-cta"
+          :disabled="analyzing"
           @click="goReview"
         >
-          <el-icon><Stamp /></el-icon>
-          <span>前往质控复核<template v-if="report && report.qcSummaryScore != null"> ({{ report.qcSummaryScore }}分)</template></span>
+          去质控复核
         </el-button>
-        <el-button plain :disabled="!report" @click="handleExport">
-          <el-icon><Download /></el-icon>
-          <span>导出报告</span>
+        <el-button
+          v-else-if="!loadFailed && !failMessage && !isHistoricalVersion"
+          type="primary"
+          size="small"
+          class="primary-cta"
+          :loading="analyzing"
+          :disabled="pageLoading || !selectedVersionId"
+          @click="handleAnalyze"
+        >
+          {{ analyzeButtonText }}
         </el-button>
       </div>
+    </header>
+
+    <!-- 历史版本 / 已替代提示（单行低噪提示，不占大块面积） -->
+    <div v-if="isHistoricalVersion" class="inline-notice is-warn no-print">
+      <el-icon><WarningFilled /></el-icon>
+      <span>当前查看历史版本 {{ selectedVersionNoLabel }}（只读），仅支持对最新版本发起分析。</span>
+      <button type="button" class="notice-link" @click="switchToLatestVersion">切换至最新</button>
+    </div>
+    <div v-else-if="report && report.status === 'SUPERSEDED'" class="inline-notice no-print">
+      <el-icon><InfoFilled /></el-icon>
+      <span>该报告已被后续分析替代，当前仅作历史查阅。</span>
     </div>
 
-    <!-- 历史病历版本只读提示 -->
-    <el-alert
-      v-if="isHistoricalVersion"
-      class="no-print"
-      type="warning"
-      show-icon
-      :closable="false"
-      style="margin-bottom: 12px;"
-    >
-      <template #title>
-        当前查看的是历史病历版本（{{ selectedVersionNoLabel }}，只读），仅支持对当前最新版本发起分析
-        <el-button link type="primary" size="small" style="margin-left: 8px;" @click="switchToLatestVersion">
-          切换至最新版本
-        </el-button>
-      </template>
-    </el-alert>
+    <!-- 主体 50:50 双栏工作区（桌面端锁定视口高度，仅两栏各自滚动，无双重滚动条） -->
+    <div class="analysis-split" :style="splitStyle">
+      <!-- 左栏：章节化临床文档阅读器 -->
+      <ClinicalRecordReader
+        ref="readerRef"
+        :raw-content="displayRawContent"
+        :patient="patientBrief"
+        :ranges="effectiveHighlightRanges"
+        :active-key="activeEvidence?.key || ''"
+        :show-all-highlights="showAllHighlights"
+        :unmatched-notice="hasUnmatchedEvidence && Boolean(report)"
+        @mark-click="handleMarkClick"
+        @toggle-all-highlights="showAllHighlights = $event"
+        @head-resize="readerHeadHeight = $event"
+      />
 
-    <!-- 历史已替代报告提示 -->
-    <el-alert
-      v-if="report && report.status === 'SUPERSEDED'"
-      class="no-print"
-      type="info"
-      show-icon
-      :closable="false"
-      title="当前查看的是已被后续分析替代的历史报告"
-      description="您可切换顶部版本下拉框查看最新版本报告，或点击「重新分析」生成最新结论。"
-      style="margin-bottom: 12px;"
-    />
-
-    <!-- 主体左右分栏：46% 原文溯源 : 54% 结构化报告 -->
-    <div v-loading="pageLoading" class="split-layout analysis-split">
-      <!-- 左栏：病历原文溯源区 -->
-      <div class="split-left left-raw-panel">
-        <div class="pane-header">
-          <div class="pane-title">
-            <el-icon><Document /></el-icon>
-            <span>病历原文溯源对照</span>
-            <span class="pane-sub-tip">点击右侧证据可平滑定位高亮</span>
-          </div>
-        </div>
-
-        <!-- 患者摘要与过敏警示 -->
-        <div class="patient-summary-bar">
-          <div class="patient-base">
-            <strong>{{ patientBrief.name }}</strong>
-            <span class="patient-sep">{{ genderLabel(patientBrief.gender) }}</span>
-            <span v-if="patientBrief.age != null" class="patient-sep">{{ patientBrief.age }}岁</span>
-          </div>
-          <el-tag
-            :type="isPositiveAllergy(patientBrief.allergyHistory) ? 'danger' : 'info'"
-            size="small"
-            effect="light"
-          >
-            过敏史：{{ patientBrief.allergyHistory || '未提及' }}
-          </el-tag>
-        </div>
-
-        <!-- 原文安全切片渲染（严禁 v-html） -->
-        <div ref="rawBoxRef" class="raw-content-box">
-          <template v-for="(seg, i) in segments" :key="i">
-            <mark
-              v-if="seg.isMark"
-              class="evidence-mark"
-              :class="{ active: seg.active }"
-              :data-evidence-id="seg.evidenceKey || ''"
-              @click="handleMarkClick(seg.evidenceKey)"
-            >{{ seg.text }}</mark>
-            <span v-else>{{ seg.text }}</span>
-          </template>
-          <div v-if="!displayRawContent" class="raw-empty">暂无病历原文内容</div>
-        </div>
-
-        <div v-if="hasUnmatchedEvidence && report" class="unmatched-notice">
-          <el-icon><InfoFilled /></el-icon>
-          <span>部分 AI 引用未在原文中找到逐字匹配，已标记为「未定位」以防误导，请医生人工核实。</span>
-        </div>
-
-        <div class="legend-bar">
-          <span class="legend-item"><i class="legend-color normal" />浅黄底：已定位证据</span>
-          <span class="legend-item"><i class="legend-color active" />橙框脉冲：当前聚焦证据</span>
-        </div>
-      </div>
-
-      <!-- 右栏：结构化结果 / 分析中 / 失败 / 未分析状态 -->
-      <div class="split-right right-report-panel">
-        <!-- 1. 分析中加载动效卡 -->
-        <div v-if="analyzing" class="page-card analyzing-card">
-          <div class="analyzing-header">
-            <el-icon class="is-loading analyzing-icon"><Loading /></el-icon>
-            <div>
-              <div class="analyzing-title">DeepSeek 智能病历分析进行中…</div>
-              <div class="analyzing-sub">正在分析版本 {{ selectedVersionNoLabel }}，请稍候（最长约 60 秒）</div>
+      <!-- 右栏：渐进式 AI 分析工作区（单层滚动容器 + Tab 分段导航） -->
+      <section class="analysis-workspace" aria-label="AI 分析工作区">
+        <!-- 1. 分析中 -->
+        <div v-if="analyzing" class="workspace-scroll state-center">
+          <div class="analyzing-box">
+            <div class="analyzing-head">
+              <el-icon class="is-loading analyzing-spinner"><Loading /></el-icon>
+              <div>
+                <div class="state-title">正在分析病历 {{ selectedVersionNoLabel }}</div>
+                <div class="state-sub">通常需要数秒至 60 秒，左侧原文仍可阅读</div>
+              </div>
+            </div>
+            <div class="step-list">
+              <div
+                v-for="(step, idx) in ANALYZE_STEPS"
+                :key="idx"
+                class="step-row"
+                :class="{ active: analysisStep === idx, done: analysisStep > idx }"
+              >
+                <span class="step-dot">
+                  <el-icon v-if="analysisStep > idx"><Check /></el-icon>
+                  <template v-else>{{ idx + 1 }}</template>
+                </span>
+                <span>{{ step }}</span>
+              </div>
             </div>
           </div>
-          <div class="steps-box">
-            <div
-              v-for="(step, idx) in ANALYZE_STEPS"
-              :key="idx"
-              class="step-item"
-              :class="{ active: analysisStep === idx, done: analysisStep > idx }"
-            >
-              <span class="step-index">
-                <el-icon v-if="analysisStep > idx"><Check /></el-icon>
-                <span v-else>{{ idx + 1 }}</span>
-              </span>
-              <span class="step-text">{{ step }}</span>
-            </div>
+        </div>
+
+        <div v-else-if="loadFailed" class="workspace-scroll state-center" role="alert">
+          <div class="state-box">
+            <div class="state-title">病历或报告加载失败</div>
+            <p class="state-sub">暂时无法确认分析结果，请重新加载。</p>
+            <el-button type="primary" @click="initPage()">重新加载</el-button>
           </div>
-          <el-skeleton :rows="8" animated style="margin-top: 18px;" />
         </div>
 
-        <!-- 2. 分析失败红色结果卡（可一键重试） -->
-        <div v-else-if="failMessage" class="page-card failed-card">
-          <el-result
-            icon="error"
-            title="智能分析失败"
-            :sub-title="failMessage"
-          >
-            <template #extra>
-              <div class="failed-actions">
-                <el-button type="primary" @click="handleAnalyze">一键重试分析</el-button>
-                <el-button @click="clearFailToReport">返回原文预览</el-button>
-              </div>
-              <div class="failed-tip">
-                提示：若为 API Key 未配置或额度异常（502），请联系管理员配置环境变量 DEEPSEEK_API_KEY 或开启 Mock 演示模式后重试；超时（504）可直接点击重试。
-              </div>
-            </template>
-          </el-result>
+        <!-- 2. 分析失败 -->
+        <div v-else-if="failMessage" class="workspace-scroll state-center">
+          <div class="state-box">
+            <el-icon class="state-icon is-danger"><CircleCloseFilled /></el-icon>
+            <div class="state-title">智能分析未完成</div>
+            <p class="state-sub">{{ failMessage }}</p>
+            <div class="state-actions">
+              <el-button type="primary" @click="handleAnalyze">重试分析</el-button>
+              <el-button text @click="clearFailToReport">返回</el-button>
+            </div>
+            <p class="state-tip">
+              若为密钥或额度异常（502），请联系管理员检查配置；若为超时（504）可直接重试。
+            </p>
+          </div>
         </div>
 
-        <!-- 3. 已加载分析报告：4 张结构化卡片 -->
+        <!-- 3. 报告内容（Tab 渐进式披露） -->
         <template v-else-if="report">
-          <!-- 卡片一：风险预警与病情摘要 -->
-          <div class="page-card report-card">
-            <div class="risk-banner" :style="riskBannerStyle">
-              <div class="risk-banner-top">
-                <div class="risk-title">
-                  <span>综合风险等级：{{ riskLabel(report.riskLevel) }}</span>
-                  <risk-tag :level="report.riskLevel" />
-                </div>
-                <div class="qc-score-badge" :class="qcScoreClass" title="点击查看质控详情" @click="goReview">
-                  质控分 {{ report.qcSummaryScore != null ? report.qcSummaryScore : '-' }}
-                </div>
-              </div>
-              <p v-if="report.riskReason" class="risk-reason">{{ report.riskReason }}</p>
-            </div>
-            <div class="summary-section">
-              <div class="section-sub-title">病情精炼摘要</div>
-              <p class="summary-text">{{ report.summary || '暂无摘要' }}</p>
-            </div>
-            <div v-if="report.reviewedByName || report.doctorComment" class="reviewed-box">
-              <div class="reviewed-line">
-                <el-tag type="success" size="small">已人工复核</el-tag>
-                <span v-if="report.reviewedByName" class="meta-text">复核医生：{{ report.reviewedByName }}</span>
-                <span v-if="report.reviewedAt" class="meta-text">{{ report.reviewedAt }}</span>
-              </div>
-              <div v-if="report.doctorComment" class="reviewed-comment">复核意见：{{ report.doctorComment }}</div>
-            </div>
-          </div>
+          <nav class="tab-bar no-print" role="tablist" aria-label="分析视图切换">
+            <button
+              v-for="tab in ANALYSIS_TABS"
+              :key="tab.key"
+              type="button"
+              role="tab"
+              class="tab-btn"
+              :class="{ active: activeTab === tab.key }"
+              :aria-selected="activeTab === tab.key"
+              @click="activeTab = tab.key"
+            >
+              <span>{{ tab.label }}</span>
+              <span v-if="tab.count > 0" class="tab-count">{{ tab.count }}</span>
+            </button>
+          </nav>
 
-          <!-- 卡片二：关键信息结构化抽取 -->
-          <div class="page-card report-card">
-            <div class="card-title-row">
-              <span class="card-title">1. 关键信息提取与原文溯源</span>
-              <span class="card-hint">点击「📍 溯源」定位左侧原文</span>
-            </div>
-
-            <!-- 主诉 -->
-            <div class="info-block">
-              <div class="info-label">主诉</div>
-              <div class="info-body">
-                <div class="evidence-line">
-                  <span class="evidence-value">{{ chiefComplaint.value || '未提及' }}</span>
-                  <template v-if="isLocated(chiefComplaint)">
-                    <el-button
-                      link
-                      type="primary"
-                      size="small"
-                      @click="focusEvidence('cc', chiefComplaint.startOffset, chiefComplaint.endOffset)"
-                    >📍 溯源</el-button>
-                  </template>
-                  <span v-else class="unmatched-tag">未定位到原文，请人工核实</span>
+          <div ref="workspaceScrollRef" class="workspace-scroll">
+            <transition name="tab-fade" mode="out-in">
+              <!-- Tab 1：分析概览 -->
+              <div v-if="activeTab === 'overview'" key="overview" class="tab-pane">
+                <div class="overview-metrics">
+                  <button type="button" class="metric-cell is-clickable" @click="goReview">
+                    <span class="metric-label">质控评分</span>
+                    <span v-if="Number.isFinite(report.qcSummaryScore)" class="metric-val">
+                      {{ report.qcSummaryScore }} <span class="metric-denom">/ 100</span>
+                    </span>
+                    <span v-else class="metric-unknown">暂无评分</span>
+                  </button>
+                  <button type="button" class="metric-cell is-clickable" @click="goReview">
+                    <span class="metric-label">待处理严重项</span>
+                    <span v-if="openHighIssueCount != null" class="metric-val" :class="{ 'tone-danger': openHighIssueCount > 0 }">
+                      {{ openHighIssueCount }} <span class="metric-denom">项</span>
+                    </span>
+                    <span v-else class="metric-unknown">暂无数据</span>
+                  </button>
+                  <button type="button" class="metric-cell is-clickable" @click="activeTab = 'indicators'">
+                    <span class="metric-label">异常指标</span>
+                    <span v-if="hasIndicatorData" class="metric-val tone-main">
+                      {{ indicators.length }} <span class="metric-denom">项</span>
+                    </span>
+                    <span v-else class="metric-unknown">暂无数据</span>
+                  </button>
                 </div>
-              </div>
-            </div>
 
-            <!-- 核心症状 -->
-            <div class="info-block">
-              <div class="info-label">核心症状</div>
-              <div class="info-body">
-                <div v-if="symptoms.length" class="tag-group">
-                  <template v-for="(s, i) in symptoms" :key="i">
-                    <el-tag
-                      v-if="isLocated(s)"
-                      class="clickable-tag"
-                      type="primary"
-                      effect="light"
-                      @click="focusEvidence('sym-' + i, s.startOffset, s.endOffset)"
-                    >{{ s.value || s.evidenceQuote }} 📍</el-tag>
-                    <el-tooltip v-else content="未定位到原文，请人工核实" placement="top">
-                      <el-tag class="unmatched-sym-tag" type="info" effect="plain">{{ s.value || '未提及' }}（未定位）</el-tag>
-                    </el-tooltip>
-                  </template>
-                </div>
-                <span v-else class="muted-text">未提取到明确症状条目</span>
-              </div>
-            </div>
-
-            <!-- 既往史 -->
-            <div class="info-block">
-              <div class="info-label">既往史</div>
-              <div class="info-body">
-                <template v-if="pastHistory.length">
-                  <div v-for="(p, i) in pastHistory" :key="i" class="evidence-line list-line">
-                    <span class="dot">•</span>
-                    <span class="evidence-value">{{ p.value || p.evidenceQuote }}</span>
-                    <el-button
-                      v-if="isLocated(p)"
-                      link
-                      type="primary"
-                      size="small"
-                      @click="focusEvidence('past-' + i, p.startOffset, p.endOffset)"
-                    >📍 溯源</el-button>
-                    <span v-else class="unmatched-tag">未定位到原文，请人工核实</span>
+                <!-- 严重风险与安全提醒（始终默认可见，绝不隐藏） -->
+                <div v-if="report.riskReason || urgentMedNotes.length" class="risk-callout" :class="riskToneClass">
+                  <div class="callout-head">
+                    <el-icon>
+                      <WarningFilled v-if="isHighRisk" />
+                      <CircleCheckFilled v-else-if="String(report.riskLevel).toUpperCase() === 'LOW'" />
+                      <InfoFilled v-else />
+                    </el-icon>
+                    <span>{{ isHighRisk ? '关键风险与安全提醒' : '风险评估说明' }}</span>
                   </div>
-                </template>
-                <span v-else class="muted-text">{{ patientBrief.pastHistory || '未提及' }}</span>
-              </div>
-            </div>
+                  <p v-if="report.riskReason" class="callout-text">{{ report.riskReason }}</p>
+                  <ul v-if="urgentMedNotes.length" class="callout-list">
+                    <li v-for="(note, idx) in urgentMedNotes" :key="idx">{{ note }}</li>
+                  </ul>
+                </div>
 
-            <!-- 过敏史 -->
-            <div class="info-block">
-              <div class="info-label">过敏史</div>
-              <div class="info-body">
-                <div class="evidence-line">
-                  <span class="evidence-value allergy-value">{{ allergyItem?.value || patientBrief.allergyHistory || '未提及' }}</span>
-                  <el-button
-                    v-if="allergyItem && isLocated(allergyItem)"
-                    link
-                    type="primary"
-                    size="small"
+                <!-- 病情摘要 -->
+                <section class="doc-block">
+                  <h2 class="block-title">病情摘要</h2>
+                  <p v-if="summaryExpanded || summaryPreview" class="prose-text">
+                    {{ summaryExpanded ? report.summary : summaryPreview }}
+                  </p>
+                  <button
+                    v-if="report.summary && summaryPreview !== report.summary"
+                    type="button"
+                    class="text-nav-link summary-toggle"
+                    :aria-expanded="summaryExpanded"
+                    @click="summaryExpanded = !summaryExpanded"
+                  >
+                    {{ summaryExpanded ? '收起完整摘要' : '查看完整摘要' }}
+                    <el-icon><ArrowUp v-if="summaryExpanded" /><ArrowDown v-else /></el-icon>
+                  </button>
+                </section>
+
+                <!-- 按类别和原始顺序提供定位，不推断临床优先级。 -->
+                <section v-if="shortcuts.length" class="doc-block">
+                  <h2 class="block-title">原文速查</h2>
+                  <ul class="lookup-list">
+                    <li v-for="entry in visibleShortcuts" :key="entry.key">
+                      <button
+                        type="button"
+                        class="lookup-row"
+                        :class="{ 'is-active': activeEvidence?.key === entry.key }"
+                        @click="focusEvidence(entry.key, entry.item.startOffset, entry.item.endOffset)"
+                      >
+                        <span class="lookup-tag">{{ entry.tag }}</span>
+                        <span class="lookup-text">{{ entry.text }}</span>
+                        <el-icon class="row-locate-icon" aria-label="定位原文"><Location /></el-icon>
+                      </button>
+                    </li>
+                  </ul>
+                  <button v-if="shortcuts.length > 3" type="button" class="text-nav-link summary-toggle"
+                    :aria-expanded="showAllShortcuts" @click="showAllShortcuts = !showAllShortcuts">
+                    {{ showAllShortcuts ? '收起' : '查看全部 ' + shortcuts.length + ' 条原文定位' }}
+                  </button>
+                </section>
+
+                <!-- 已复核记录 -->
+                <section v-if="report.reviewedByName || report.doctorComment" class="reviewed-note">
+                  <div class="reviewed-meta">
+                    <el-icon><CircleCheckFilled /></el-icon>
+                    <span>已完成人工复核</span>
+                    <span v-if="report.reviewedByName">· {{ report.reviewedByName }}</span>
+                    <span v-if="report.reviewedAt">· {{ report.reviewedAt }}</span>
+                  </div>
+                  <p v-if="report.doctorComment" class="reviewed-comment">{{ report.doctorComment }}</p>
+                </section>
+
+              </div>
+
+              <!-- Tab 2：关键指标与结构化抽取（行级点击直接定位左侧原文） -->
+              <div v-else-if="activeTab === 'indicators'" key="indicators" class="tab-pane">
+                <section class="doc-block first">
+                  <h2 class="block-title">主诉</h2>
+                  <button
+                    type="button"
+                    class="evidence-row"
+                    :class="{ 'is-active': activeEvidence?.key === 'cc', 'is-disabled': !isLocated(chiefComplaint) }"
+                    :disabled="!isLocated(chiefComplaint)"
+                    @click="focusEvidence('cc', chiefComplaint.startOffset, chiefComplaint.endOffset)"
+                  >
+                    <span class="prose-text">{{ chiefComplaint.value || '未提及' }}</span>
+                    <span v-if="isLocated(chiefComplaint)" class="row-locate-icon" aria-hidden="true">
+                      <el-icon><Location /></el-icon>
+                    </span>
+                    <span v-else class="unmatched-inline">未定位</span>
+                  </button>
+                </section>
+
+                <section class="doc-block">
+                  <h2 class="block-title">核心症状</h2>
+                  <div v-if="symptoms.length" class="symptom-list">
+                    <button
+                      v-for="(s, i) in symptoms"
+                      :key="i"
+                      type="button"
+                      class="symptom-item"
+                      :class="{ 'is-active': activeEvidence?.key === 'sym-' + i, 'is-disabled': !isLocated(s) }"
+                      :disabled="!isLocated(s)"
+                      @click="focusEvidence('sym-' + i, s.startOffset, s.endOffset)"
+                    >
+                      <span>{{ s.value || s.evidenceQuote }}</span>
+                      <el-icon v-if="isLocated(s)" class="sym-loc-icon"><Location /></el-icon>
+                      <span v-else class="unmatched-inline">未定位</span>
+                    </button>
+                  </div>
+                  <p v-else class="muted-empty">未提取到明确症状条目</p>
+                </section>
+
+                <section class="doc-block">
+                  <h2 class="block-title">既往史</h2>
+                  <div v-if="pastHistory.length" class="stack-rows">
+                    <button
+                      v-for="(p, i) in pastHistory"
+                      :key="i"
+                      type="button"
+                      class="evidence-row"
+                      :class="{ 'is-active': activeEvidence?.key === 'past-' + i, 'is-disabled': !isLocated(p) }"
+                      :disabled="!isLocated(p)"
+                      @click="focusEvidence('past-' + i, p.startOffset, p.endOffset)"
+                    >
+                      <span class="prose-text">{{ p.value || p.evidenceQuote }}</span>
+                      <span v-if="isLocated(p)" class="row-locate-icon" aria-hidden="true">
+                        <el-icon><Location /></el-icon>
+                      </span>
+                      <span v-else class="unmatched-inline">未定位</span>
+                    </button>
+                  </div>
+                  <p v-else class="muted-empty">{{ patientBrief.pastHistory || '未提及' }}</p>
+                </section>
+
+                <section class="doc-block">
+                  <h2 class="block-title">过敏史</h2>
+                  <button
+                    type="button"
+                    class="evidence-row"
+                    :class="{ 'is-active': activeEvidence?.key === 'alg', 'is-disabled': !(allergyItem && isLocated(allergyItem)) }"
+                    :disabled="!(allergyItem && isLocated(allergyItem))"
                     @click="focusEvidence('alg', allergyItem.startOffset, allergyItem.endOffset)"
-                  >📍 溯源</el-button>
-                  <span v-else class="unmatched-tag">未定位到原文，请人工核实</span>
-                </div>
+                  >
+                    <span class="prose-text" :class="{ 'tone-danger font-medium': isPositiveAllergy(allergyItem?.value || patientBrief.allergyHistory) }">
+                      {{ allergyItem?.value || patientBrief.allergyHistory || '未提及' }}
+                    </span>
+                    <span v-if="allergyItem && isLocated(allergyItem)" class="row-locate-icon" aria-hidden="true">
+                      <el-icon><Location /></el-icon>
+                    </span>
+                    <span v-else class="unmatched-inline">未定位</span>
+                  </button>
+                </section>
+
+                <section class="doc-block">
+                  <h2 class="block-title">异常指标与阳性体征</h2>
+                  <div v-if="indicators.length" class="indicator-table">
+                    <div class="ind-header">
+                      <span>指标 / 检查</span>
+                      <span>数值 / 表现</span>
+                      <span>临床意义</span>
+                      <span class="ind-loc-col"></span>
+                    </div>
+                    <div
+                      v-for="(row, idx) in indicators"
+                      :key="idx"
+                      class="ind-row"
+                      :class="{
+                        'is-clickable': isLocated(row),
+                        'is-active': activeEvidence?.key === 'ind-' + idx
+                      }"
+                      :role="isLocated(row) ? 'button' : undefined"
+                      :tabindex="isLocated(row) ? 0 : undefined"
+                      @click="isLocated(row) && focusEvidence('ind-' + idx, row.startOffset, row.endOffset)"
+                      @keydown.enter.prevent="isLocated(row) && focusEvidence('ind-' + idx, row.startOffset, row.endOffset)"
+                      @keydown.space.prevent="isLocated(row) && focusEvidence('ind-' + idx, row.startOffset, row.endOffset)"
+                    >
+                      <span class="ind-name">{{ row.name }}</span>
+                      <span class="ind-val">{{ row.value }}</span>
+                      <span class="ind-mean">{{ row.interpretation || '-' }}</span>
+                      <span class="ind-loc-col">
+                        <el-icon v-if="isLocated(row)" class="row-locate-icon" title="定位原文"><Location /></el-icon>
+                        <span v-else class="unmatched-inline">未定位</span>
+                      </span>
+                    </div>
+                  </div>
+                  <p v-else class="muted-empty">暂无异常指标记录</p>
+                </section>
               </div>
-            </div>
 
-            <!-- 异常指标表格 -->
-            <div class="info-block">
-              <div class="info-label">异常指标与阳性体征</div>
-              <el-table :data="indicators" size="small" border stripe style="width: 100%;">
-                <el-table-column prop="name" label="指标/检查" width="96" show-overflow-tooltip />
-                <el-table-column prop="value" label="数值/表现" min-width="135" show-overflow-tooltip />
-                <el-table-column prop="interpretation" label="临床意义" min-width="165" show-overflow-tooltip />
-                <el-table-column label="原文定位" width="104" align="center">
-                  <template #default="{ row, $index }">
-                    <el-button
-                      v-if="isLocated(row)"
-                      link
-                      type="primary"
-                      size="small"
-                      @click="focusEvidence('ind-' + $index, row.startOffset, row.endOffset)"
-                    >📍 定位</el-button>
-                    <el-tooltip v-else content="未定位到原文，请人工核实" placement="top">
-                      <span class="unmatched-plain">未定位</span>
-                    </el-tooltip>
-                  </template>
-                </el-table-column>
-                <template #empty>暂无异常指标记录</template>
-              </el-table>
-            </div>
-          </div>
+              <!-- Tab 3：诊断参考（渐进展开完整依据与引用） -->
+              <div v-else-if="activeTab === 'diagnoses'" key="diagnoses" class="tab-pane">
+                <div v-if="diagnoses.length" class="diag-list">
+                  <div
+                    v-for="(d, i) in diagnoses"
+                    :key="i"
+                    class="diag-row"
+                    :class="{ 'is-expanded': expandedDiagIdx === i }"
+                  >
+                    <button
+                      type="button"
+                      class="diag-head-btn"
+                      :aria-expanded="expandedDiagIdx === i"
+                      @click="toggleDiagnosis(i, d)"
+                    >
+                      <div class="diag-title-group">
+                        <el-icon class="diag-arrow" :class="{ open: expandedDiagIdx === i }"><ArrowRight /></el-icon>
+                        <span class="diag-name">{{ d.name }}</span>
+                      </div>
+                      <span class="diag-conf">
+                        <span class="confidence-bars" aria-hidden="true">
+                          <i v-for="n in 3" :key="n" :class="{ filled: n <= confidenceLevel(d.confidence) }"></i>
+                        </span>
+                        AI 置信度 {{ confidenceLabel(d.confidence) }}
+                      </span>
+                    </button>
 
-          <!-- 卡片三：疑似诊断参考 -->
-          <div class="page-card report-card">
-            <div class="card-title-row">
-              <span class="card-title">2. 疑似诊断参考（AI 辅助）</span>
-              <span class="card-hint">共 {{ diagnoses.length }} 项</span>
-            </div>
-            <div v-if="diagnoses.length" class="diag-list">
-              <div v-for="(d, i) in diagnoses" :key="i" class="diag-item">
-                <div class="diag-head">
-                  <span class="diag-name">{{ d.name }}</span>
-                  <el-tag :type="confidenceTagType(d.confidence)" size="small" effect="dark" round>
-                    {{ confidenceLabel(d.confidence) }}
-                  </el-tag>
+                    <p v-if="d.basis" class="diag-basis">{{ d.basis }}</p>
+
+                    <transition name="collapse-fade">
+                      <div v-if="expandedDiagIdx === i" class="diag-detail">
+                        <div
+                          v-if="d.evidenceQuote"
+                          class="diag-quote"
+                          :class="{ 'is-clickable': isLocated(d) }"
+                          @click="handleQuoteClick('diag-' + i, d)"
+                        >
+                          <span class="quote-label">关联原文</span>
+                          <span>「{{ d.evidenceQuote }}」</span>
+                        </div>
+                        <div v-else class="muted-empty">无原文摘录</div>
+                        <div v-if="isLocated(d)" class="diag-loc-bar">
+                          <button
+                            type="button"
+                            class="text-nav-link"
+                            @click="focusEvidence('diag-' + i, d.startOffset, d.endOffset)"
+                          >
+                            <el-icon><Location /></el-icon>
+                            <span>在左侧定位高亮</span>
+                          </button>
+                        </div>
+                        <span v-else class="unmatched-inline">未定位到原文，请人工核实</span>
+                      </div>
+                    </transition>
+                  </div>
                 </div>
-                <div class="diag-basis">诊断依据：{{ d.basis || '暂无说明' }}</div>
-                <div
-                  v-if="d.evidenceQuote"
-                  class="evidence-quote-block"
-                  :class="{ clickable: isLocated(d) }"
-                  @click="handleQuoteClick('diag-' + i, d)"
-                >
-                  原文摘录：“{{ d.evidenceQuote }}”
-                </div>
-                <div class="diag-footer">
-                  <el-button
-                    v-if="isLocated(d)"
-                    link
-                    type="primary"
-                    size="small"
-                    @click="focusEvidence('diag-' + i, d.startOffset, d.endOffset)"
-                  >📍 查看原文依据</el-button>
-                  <span v-else class="unmatched-tag">未定位到原文，请人工核实</span>
-                </div>
+                <p v-else class="muted-empty">暂无疑似诊断建议</p>
               </div>
-            </div>
-            <div v-else class="muted-text">暂无疑似诊断建议</div>
-          </div>
 
-          <!-- 卡片四：临床辅助建议 -->
-          <div class="page-card report-card">
-            <div class="card-title-row">
-              <span class="card-title">3. 临床辅助建议</span>
-            </div>
-            <div class="suggest-group">
-              <div class="suggest-sub-title">进一步检查建议</div>
-              <ul v-if="suggestions.furtherExams && suggestions.furtherExams.length" class="suggest-list">
-                <li v-for="(item, idx) in suggestions.furtherExams" :key="'exam-' + idx">{{ item }}</li>
-              </ul>
-              <div v-else class="muted-text">暂无检查建议</div>
-            </div>
+              <!-- Tab 4：临床辅助建议 -->
+              <div v-else-if="activeTab === 'suggestions'" key="suggestions" class="tab-pane">
+                <section class="doc-block first">
+                  <h2 class="block-title">用药注意事项</h2>
+                  <ul v-if="suggestions.medicationNotes && suggestions.medicationNotes.length" class="clean-list">
+                    <li
+                      v-for="(item, idx) in suggestions.medicationNotes"
+                      :key="'med-' + idx"
+                      :class="{ 'is-urgent-line': isUrgentMedNote(item) }"
+                    >
+                      <el-icon v-if="isUrgentMedNote(item)" class="urgent-inline-icon"><WarningFilled /></el-icon>
+                      <span>{{ item }}</span>
+                    </li>
+                  </ul>
+                  <p v-else class="muted-empty">暂无用药提醒</p>
+                </section>
 
-            <div class="suggest-group">
-              <div class="suggest-sub-title warn">用药注意事项与禁忌警示</div>
-              <ul v-if="suggestions.medicationNotes && suggestions.medicationNotes.length" class="suggest-list">
-                <li
-                  v-for="(item, idx) in suggestions.medicationNotes"
-                  :key="'med-' + idx"
-                  class="med-note-item"
-                  :class="{ urgent: isUrgentMedNote(item) }"
-                >{{ item }}</li>
-              </ul>
-              <div v-else class="muted-text">暂无用药提醒</div>
-            </div>
+                <section class="doc-block">
+                  <h2 class="block-title">进一步检查建议</h2>
+                  <ul v-if="suggestions.furtherExams && suggestions.furtherExams.length" class="clean-list">
+                    <li v-for="(item, idx) in suggestions.furtherExams" :key="'exam-' + idx">{{ item }}</li>
+                  </ul>
+                  <p v-else class="muted-empty">暂无检查建议</p>
+                </section>
 
-            <div class="suggest-group">
-              <div class="suggest-sub-title">随访与处置建议</div>
-              <ul v-if="suggestions.followUp && suggestions.followUp.length" class="suggest-list">
-                <li v-for="(item, idx) in suggestions.followUp" :key="'follow-' + idx">{{ item }}</li>
-              </ul>
-              <div v-else class="muted-text">暂无随访建议</div>
-            </div>
+                <section class="doc-block">
+                  <h2 class="block-title">随访与处置建议</h2>
+                  <ul v-if="suggestions.followUp && suggestions.followUp.length" class="clean-list">
+                    <li v-for="(item, idx) in suggestions.followUp" :key="'follow-' + idx">{{ item }}</li>
+                  </ul>
+                  <p v-else class="muted-empty">暂无随访建议</p>
+                </section>
+              </div>
+            </transition>
           </div>
         </template>
 
-        <!-- 4. 未分析空态卡片（左侧仍展示该版本原文） -->
-        <div v-else class="page-card empty-card">
-          <el-empty :description="isHistoricalVersion ? '该历史版本未生成分析报告（仅支持对当前最新版本发起分析）' : '该版本尚未生成分析报告'">
-            <el-button v-if="!isHistoricalVersion" type="primary" size="large" @click="handleAnalyze">
-              <el-icon><MagicStick /></el-icon>
-              <span>立即发起 DeepSeek 分析</span>
-            </el-button>
-            <el-button v-else type="primary" plain size="large" @click="switchToLatestVersion">
-              切换至最新版本
-            </el-button>
-            <div class="empty-tip">将自动结合脱敏后的患者档案、既往史与当前版本原文进行结构化抽取与三级溯源定位</div>
-          </el-empty>
+        <!-- 4. 未分析空态 -->
+        <div v-else class="workspace-scroll state-center">
+          <div class="state-box">
+            <div class="state-title">
+              {{ isHistoricalVersion ? '该历史版本尚未生成分析报告' : '尚未生成 AI 分析报告' }}
+            </div>
+            <p class="state-sub">
+              {{ isHistoricalVersion
+                ? '仅支持对当前最新版本发起分析，请切换回最新版本后再运行。'
+                : '使用右上角的分析按钮，提取病历信息并定位原文证据。' }}
+            </p>
+          </div>
         </div>
-      </div>
+      </section>
     </div>
 
     <!-- 右侧滑出：AI 病历助手多轮问答抽屉 -->
@@ -465,19 +522,16 @@
           <div>
             <div class="drawer-title">AI 病历助手</div>
             <div class="drawer-subtitle">
-              基于病历 v{{ chatVersionNoLabel }}（仅携带该版本对话上下文）· 已自动去除姓名并脱敏证件/电话
-            </div>
-            <div v-if="modelPreviewInfo && modelPreviewInfo.modelName" class="drawer-model-meta">
-              生效模型：{{ modelPreviewInfo.modelName }}（来源：{{ modelPreviewInfo.modelSourceLabel }}）
+              基于病历 v{{ chatVersionNoLabel }} · 已自动脱敏姓名、证件与电话
             </div>
           </div>
           <el-button
             link
             type="danger"
             size="small"
-            :disabled="sending || (!chatMessages.length && !pendingQuestion)"
+            :disabled="!chatMessages.length || sending || chatLoading"
             @click="handleClearChats"
-          >清空记录</el-button>
+          >清空</el-button>
         </div>
       </template>
 
@@ -487,17 +541,15 @@
             v-for="q in QUICK_QUESTIONS"
             :key="q.label"
             size="small"
-            round
-            plain
-            type="primary"
-            :disabled="sending"
+            text
+            :disabled="sending || chatLoading"
             @click="handleSendChat(q.text)"
-          >⚡ {{ q.label }}</el-button>
+          >{{ q.label }}</el-button>
         </div>
 
         <div ref="chatBodyRef" v-loading="chatLoading" class="chat-messages">
           <div v-if="!chatMessages.length && !pendingQuestion" class="chat-empty-tip">
-            你好！我是本份病历的专属 AI 助手，已加载脱敏病历原文与患者过敏史。你可以点击上方快捷问题，或直接输入疑问开始多轮追问。
+            已加载本版本脱敏病历与患者过敏史，可点击上方问题或直接输入追问。
           </div>
 
           <div
@@ -508,15 +560,14 @@
           >
             <div class="chat-bubble" :class="msg.role === 'user' ? 'user-bubble' : 'ai-bubble'">
               <div class="bubble-meta">
-                <span>{{ msg.role === 'user' ? '我' : (msg.source === 'MOCK' ? 'AI 助手 · Mock 演示' : 'AI 助手 · DeepSeek') }}</span>
+                <span>{{ msg.role === 'user' ? '我' : 'AI 助手' }}</span>
                 <span v-if="msg.versionNo != null" class="msg-version-badge">v{{ msg.versionNo }}</span>
-                <span v-if="isOtherVersionMsg(msg)" class="msg-other-ver-tip">其他版本（不计入当前上下文）</span>
+                <span v-if="isOtherVersionMsg(msg)" class="msg-other-ver-tip">其他版本</span>
               </div>
               <div class="bubble-text">{{ msg.content }}</div>
             </div>
           </div>
 
-          <!-- 乐观展示中的提问与思考中占位 -->
           <div v-if="pendingQuestion" class="chat-msg-row user">
             <div class="chat-bubble user-bubble">
               <div class="bubble-meta">我</div>
@@ -526,7 +577,7 @@
           <div v-if="pendingQuestion" class="chat-msg-row">
             <div class="chat-bubble ai-bubble thinking-bubble">
               <el-icon class="is-loading"><Loading /></el-icon>
-              <span>AI 正在结合病历上下文思考…</span>
+              <span>正在结合病历思考…</span>
             </div>
           </div>
         </div>
@@ -540,15 +591,15 @@
             show-word-limit
             resize="none"
             :disabled="sending"
-            placeholder="针对本份病历继续提问（Enter 发送，Shift+Enter 换行）"
+            placeholder="针对本份病历提问（Enter 发送，Shift+Enter 换行）"
             @keydown.enter.exact.prevent="handleSendChat()"
           />
           <div class="chat-input-footer">
-            <span class="chat-disclaimer">回答仅供临床辅助参考，请以执业医师判断为准</span>
+            <span class="chat-disclaimer">仅供临床辅助参考</span>
             <el-button
               type="primary"
               :loading="sending"
-              :disabled="!chatInput.trim()"
+              :disabled="chatLoading || !chatInput.trim()"
               @click="handleSendChat()"
             >发送</el-button>
           </div>
@@ -556,7 +607,7 @@
       </div>
     </el-drawer>
 
-    <!-- 模型发送前脱敏预览弹窗 -->
+    <!-- 外发模型脱敏输入预览弹窗 -->
     <el-dialog
       v-model="previewDialogVisible"
       title="外发模型脱敏输入预览"
@@ -583,6 +634,7 @@
           />
           <pre class="preview-text-box">{{ modelPreviewInfo.previewText }}</pre>
         </template>
+        <p v-else-if="!previewLoading" role="alert">当前版本的脱敏预览加载失败，请关闭后重试。</p>
       </div>
       <template #footer>
         <el-button type="primary" @click="previewDialogVisible = false">关闭</el-button>
@@ -592,13 +644,12 @@
 </template>
 
 <script setup>
+import { verifyEvidenceRange } from '../utils/evidenceRange'
+import { isRepeatAnalysisConflict } from '../utils/analysisConflict'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import DisclaimerBanner from '../components/DisclaimerBanner.vue'
-import RiskTag from '../components/RiskTag.vue'
-import StatusTag from '../components/StatusTag.vue'
-import { splitHighlightSegments } from '../utils/highlight'
+import ClinicalRecordReader from '../components/ClinicalRecordReader.vue'
 import {
   triggerAnalysis,
   getReportDetail,
@@ -612,20 +663,23 @@ import {
 import { listChats, sendChat, clearChats } from '../api/chat'
 
 const ANALYZE_STEPS = [
-  '① 正在调用 DeepSeek 语义解析患者档案与病历原文…',
-  '② 执行原文三级溯源定位（EXACT / FUZZY / UNMATCHED）…',
-  '③ 运行病历质控规则引擎与 AI 语义质控融合评估…'
+  '解析患者档案与病历原文',
+  '执行原文证据溯源定位',
+  '生成结构化分析与质控评估'
 ]
 
 const QUICK_QUESTIONS = [
   { label: '排查用药禁忌', text: '请结合该患者过敏史排查当前病历用药禁忌' },
-  { label: '总结重点异常指标', text: '请总结该病历的重点异常指标及临床意义' },
-  { label: '起草患者随访宣教', text: '请为该患者起草一份简明的出院/门诊随访宣教' }
+  { label: '总结异常指标', text: '请总结该病历的重点异常指标及临床意义' },
+  { label: '起草随访宣教', text: '请为该患者起草一份简明的出院/门诊随访宣教' }
 ]
 
 const route = useRoute()
 const router = useRouter()
-const recordId = computed(() => Number(route.params.id))
+// MainLayout 按分析页 URL 创建独立实例，所有在途操作绑定到打开时的病历。
+const recordId = Number(route.params.id)
+const initialQuery = route.query
+let disposed = false
 
 const pageLoading = ref(false)
 const recordDetail = ref(null)
@@ -637,11 +691,22 @@ const previewRawContent = ref('')
 const analyzing = ref(false)
 const analysisStep = ref(0)
 const failMessage = ref('')
+const loadFailed = ref(false)
+const summaryExpanded = ref(false)
+const showAllShortcuts = ref(false)
 const activeEvidence = ref(null)
-const rawBoxRef = ref(null)
+const showAllHighlights = ref(false)
+const activeTab = ref('overview')
+const expandedDiagIdx = ref(-1)
+const readerHeadHeight = ref(0)
+const splitStyle = computed(() =>
+  readerHeadHeight.value > 0 ? { '--reader-head-height': `${readerHeadHeight.value}px` } : {}
+)
+const readerRef = ref(null)
+const workspaceScrollRef = ref(null)
 let stepTimer = null
 
-// -------------------- 问答抽屉状态 --------------------
+// 问答抽屉状态
 const chatDrawerVisible = ref(false)
 const chatMessages = ref([])
 const chatLoading = ref(false)
@@ -650,7 +715,7 @@ const chatInput = ref('')
 const pendingQuestion = ref('')
 const chatBodyRef = ref(null)
 
-// -------------------- 脱敏预览与生效模型状态 --------------------
+// 脱敏预览状态
 const previewDialogVisible = ref(false)
 const previewLoading = ref(false)
 const modelPreviewInfo = ref(null)
@@ -661,11 +726,9 @@ const currentVersionObj = computed(() =>
 )
 
 const displayTitle = computed(() =>
-  (report.value && report.value.recordTitle) || (recordDetail.value && recordDetail.value.title) || '智能病历分析'
-)
-
-const recordNoText = computed(() =>
-  (report.value && report.value.recordNo) || (recordDetail.value && recordDetail.value.recordNo) || ''
+  (report.value && report.value.recordTitle) ||
+  (recordDetail.value && recordDetail.value.title) ||
+  '病历分析详情'
 )
 
 const displayRawContent = computed(() =>
@@ -673,17 +736,23 @@ const displayRawContent = computed(() =>
 )
 
 const displayStatusTag = computed(() => {
+  if (loadFailed.value) return 'LOAD_FAILED'
   if (analyzing.value) return 'ANALYZING'
-  if (report.value) return report.value.status || 'PENDING_REVIEW'
   if (failMessage.value) return 'FAILED'
-  if (recordDetail.value && recordDetail.value.status === 'FAILED' && selectedVersionId.value === recordDetail.value.currentVersionId) {
+  if (report.value) return report.value.status || 'PENDING_REVIEW'
+  if (
+    recordDetail.value &&
+    recordDetail.value.status === 'FAILED' &&
+    selectedVersionId.value === recordDetail.value.currentVersionId
+  ) {
     return 'FAILED'
   }
   return 'DRAFT'
 })
 
 const selectedVersionNoLabel = computed(() => {
-  const no = (report.value && report.value.versionNo) ||
+  const no =
+    (report.value && report.value.versionNo) ||
     (currentVersionObj.value && currentVersionObj.value.versionNo)
   return no != null ? 'v' + no : (selectedVersionId.value ? '#' + selectedVersionId.value : '-')
 })
@@ -692,34 +761,33 @@ const chatVersionNoLabel = computed(() => {
   const vId = selectedVersionId.value || (report.value && report.value.versionId)
   const v = versions.value.find((item) => versionKeyOf(item) === vId)
   if (v && v.versionNo != null) return v.versionNo
-  if (report.value && report.value.versionId === vId && report.value.versionNo != null) return report.value.versionNo
+  if (report.value && report.value.versionId === vId && report.value.versionNo != null) {
+    return report.value.versionNo
+  }
   return recordDetail.value?.currentVersionNo || '-'
 })
 
 const isHistoricalVersion = computed(() =>
   Boolean(
     recordDetail.value &&
-    selectedVersionId.value &&
-    recordDetail.value.currentVersionId &&
-    Number(selectedVersionId.value) !== Number(recordDetail.value.currentVersionId)
+      selectedVersionId.value &&
+      recordDetail.value.currentVersionId &&
+      Number(selectedVersionId.value) !== Number(recordDetail.value.currentVersionId)
   )
 )
 
 const analyzeButtonText = computed(() => {
   if (analyzing.value) return '分析中…'
   if (isHistoricalVersion.value) return '历史版本只读'
-  if (report.value && report.value.versionId === selectedVersionId.value && report.value.status !== 'SUPERSEDED') {
+  if (
+    report.value &&
+    report.value.versionId === selectedVersionId.value &&
+    report.value.status !== 'SUPERSEDED'
+  ) {
     return '重新分析'
   }
-  if (currentVersionObj.value && currentVersionObj.value.hasReport) return '重新分析'
+  if (currentVersionObj.value?.hasReport) return '重新分析'
   return '发起分析'
-})
-
-const durationText = computed(() => {
-  if (report.value && report.value.durationMs != null) {
-    return (Number(report.value.durationMs) / 1000).toFixed(2) + 's'
-  }
-  return ''
 })
 
 const patientBrief = computed(() => {
@@ -736,13 +804,104 @@ const patientBrief = computed(() => {
 })
 
 const structured = computed(() => report.value?.structured || {})
-const chiefComplaint = computed(() => structured.value.chiefComplaint || {})
-const symptoms = computed(() => structured.value.symptoms || [])
-const pastHistory = computed(() => structured.value.pastHistory || [])
-const allergyItem = computed(() => structured.value.allergyHistory || null)
-const indicators = computed(() => structured.value.abnormalIndicators || [])
-const diagnoses = computed(() => report.value?.diagnoses || [])
+const withRange = item => verifyEvidenceRange(item, displayRawContent.value)
+const chiefComplaint = computed(() => withRange(structured.value.chiefComplaint) || {})
+const symptoms = computed(() => (structured.value.symptoms || []).map(withRange))
+const pastHistory = computed(() => (structured.value.pastHistory || []).map(withRange))
+const allergyItem = computed(() => withRange(structured.value.allergyHistory) || null)
+const hasIndicatorData = computed(() => Array.isArray(structured.value.abnormalIndicators))
+const indicators = computed(() => hasIndicatorData.value ? structured.value.abnormalIndicators.map(withRange) : [])
+const diagnoses = computed(() => (report.value?.diagnoses || []).map(withRange))
 const suggestions = computed(() => report.value?.suggestions || {})
+const openHighIssueCount = computed(() => {
+  const issues = report.value?.qcIssues
+  if (!Array.isArray(issues)) return null
+  return issues.filter(i => i.severity === 'HIGH' && i.handleStatus === 'OPEN').length
+})
+
+/** 风险依据和安全警示完整保留。摘要仅展示原文连续前缀，避免拼接后改变语义。 */
+const summaryPreview = computed(() => {
+  const text = report.value?.summary || ''
+  if (!text) return '暂无摘要'
+  const risk = report.value?.riskReason || ''
+  if (risk.trim() === text.trim()) return ''
+  const sentences = value => value.match(/[^。！？\n]*[。！？\n]|[^。！？\n]+$/g) || []
+  const shown = new Set(sentences(risk).map(s => s.trim()).filter(Boolean))
+  const previewLength = risk ? 80 : 120
+  let prefix = ''
+  for (const sentence of sentences(text)) {
+    if (shown.has(sentence.trim())) break
+    if (prefix && prefix.length + sentence.length > previewLength) break
+    prefix += sentence
+  }
+  return prefix
+})
+
+const isHighRisk = computed(() => String(report.value?.riskLevel || '').toUpperCase() === 'HIGH')
+
+const urgentMedNotes = computed(() => {
+  const notes = (suggestions.value.medicationNotes || []).filter(isUrgentMedNote)
+  return [...new Set(notes)].filter(note => note.trim() !== report.value?.riskReason?.trim())
+})
+
+const statusSummaryText = computed(() => {
+  const statusMap = {
+    DRAFT: '待分析',
+    LOAD_FAILED: '加载失败',
+    ANALYZING: '分析中',
+    PENDING_REVIEW: '待复核',
+    REVIEWED: '已归档',
+    FAILED: '分析失败',
+    SUPERSEDED: '已替代'
+  }
+  const s = statusMap[String(displayStatusTag.value).toUpperCase()] || '待处理'
+  if (report.value && report.value.riskLevel) {
+    return `${riskShortLabel(report.value.riskLevel)} · ${s}`
+  }
+  return s
+})
+
+const statusToneClass = computed(() => {
+  const r = String(report.value?.riskLevel || '').toUpperCase()
+  if (r === 'HIGH') return 'tone-danger'
+  if (r === 'MEDIUM') return 'tone-warn'
+  if (displayStatusTag.value === 'REVIEWED') return 'tone-ok'
+  return 'tone-muted'
+})
+
+const riskToneClass = computed(() => {
+  const r = String(report.value?.riskLevel || '').toUpperCase()
+  if (r === 'HIGH') return 'tone-danger'
+  if (r === 'MEDIUM') return 'tone-warn'
+  if (r === 'LOW') return 'tone-ok'
+  return 'tone-muted'
+})
+
+const ANALYSIS_TABS = computed(() => [
+  { key: 'overview', label: '分析概览', count: 0 },
+  { key: 'indicators', label: '关键指标', count: indicators.value.length },
+  { key: 'diagnoses', label: '诊断参考', count: diagnoses.value.length },
+  { key: 'suggestions', label: '临床建议', count: 0 }
+])
+
+const shortcuts = computed(() => {
+  const rows = []
+  function add(key, item, tag, text) {
+    if (isLocated(item)) rows.push({ key, item, tag, text })
+  }
+  const allergy = allergyItem.value
+  if (isPositiveAllergy(allergy?.value)) add('alg', allergy, '过敏史', allergy.value)
+  diagnoses.value.forEach((d, i) => add('diag-' + i, d, '诊断参考', d.name))
+  indicators.value.forEach((ind, i) => add('ind-' + i, ind, '指标', ind.name + '：' + ind.value))
+  return rows
+})
+const visibleShortcuts = computed(() => showAllShortcuts.value ? shortcuts.value : shortcuts.value.slice(0, 3))
+
+watch(report, () => {
+  summaryExpanded.value = false
+  showAllShortcuts.value = false
+  showAllHighlights.value = false
+})
 
 const evidenceItems = computed(() => {
   if (!report.value) return []
@@ -750,10 +909,10 @@ const evidenceItems = computed(() => {
   const push = (key, item) => {
     if (item) list.push({ key, item })
   }
-  push('cc', structured.value.chiefComplaint)
+  if (structured.value.chiefComplaint) push('cc', chiefComplaint.value)
   symptoms.value.forEach((s, i) => push('sym-' + i, s))
   pastHistory.value.forEach((p, i) => push('past-' + i, p))
-  push('alg', structured.value.allergyHistory)
+  push('alg', allergyItem.value)
   indicators.value.forEach((ind, i) => push('ind-' + i, ind))
   diagnoses.value.forEach((d, i) => push('diag-' + i, d))
   return list
@@ -763,58 +922,19 @@ const hasUnmatchedEvidence = computed(() =>
   evidenceItems.value.some((entry) => !isLocated(entry.item))
 )
 
-const activeRanges = computed(() => {
+const effectiveHighlightRanges = computed(() => {
   const ranges = []
   for (const entry of evidenceItems.value) {
     if (isLocated(entry.item)) {
       ranges.push({
         startOffset: entry.item.startOffset,
         endOffset: entry.item.endOffset,
-        evidenceKey: entry.key
+        evidenceKey: entry.key,
+        active: activeEvidence.value?.key === entry.key
       })
     }
   }
-  const act = activeEvidence.value
-  if (act && Number.isInteger(act.startOffset) && Number.isInteger(act.endOffset) &&
-      act.startOffset >= 0 && act.endOffset > act.startOffset) {
-    for (let i = ranges.length - 1; i >= 0; i--) {
-      if (ranges[i].evidenceKey === String(act.key)) {
-        ranges.splice(i, 1)
-      }
-    }
-    ranges.push({
-      startOffset: act.startOffset,
-      endOffset: act.endOffset,
-      evidenceKey: String(act.key),
-      active: true
-    })
-  }
   return ranges
-})
-
-const segments = computed(() =>
-  splitHighlightSegments(displayRawContent.value, activeRanges.value)
-)
-
-const riskBannerStyle = computed(() => {
-  switch (String(report.value?.riskLevel || '').toUpperCase()) {
-    case 'HIGH':
-      return { backgroundColor: '#fff1f0', borderColor: '#ffa39e', color: '#cf1322' }
-    case 'MEDIUM':
-      return { backgroundColor: '#fff7e6', borderColor: '#ffd591', color: '#d46b08' }
-    case 'LOW':
-      return { backgroundColor: '#f6ffed', borderColor: '#b7eb8f', color: '#389e0d' }
-    default:
-      return { backgroundColor: '#f4f6f9', borderColor: '#dcdfe6', color: '#606266' }
-  }
-})
-
-const qcScoreClass = computed(() => {
-  const score = Number(report.value?.qcSummaryScore)
-  if (Number.isNaN(score)) return 'score-mid'
-  if (score >= 90) return 'score-high'
-  if (score >= 75) return 'score-mid'
-  return 'score-low'
 })
 
 // -------------------- 工具函数 --------------------
@@ -823,11 +943,8 @@ function versionKeyOf(v) {
 }
 
 function versionOptionLabel(v) {
-  if (!v) return ''
-  const no = v.versionNo
-  const isCurrent = recordDetail.value && no === recordDetail.value.currentVersionNo
-  const analyzedPart = v.hasReport ? '' : ' (未分析)'
-  return `v${no}${isCurrent ? ' (最新)' : ''}${analyzedPart}`
+  if (!v || v.versionNo == null) return ''
+  return `v${v.versionNo}`
 }
 
 function isLocated(item) {
@@ -839,38 +956,25 @@ function isLocated(item) {
 }
 
 function isPositiveAllergy(text) {
-  return Boolean(text && text.trim() && !text.includes('无'))
+  const t = String(text || '').trim()
+  return Boolean(t && t !== '无' && !t.includes('无明确') && !t.includes('否认') && t !== '未提及')
 }
 
-function genderLabel(gender) {
-  if (gender === 'MALE') return '男'
-  if (gender === 'FEMALE') return '女'
-  return gender || '未知'
-}
-
-function riskLabel(level) {
+function riskShortLabel(level) {
   switch (String(level || '').toUpperCase()) {
-    case 'HIGH': return '高风险（HIGH）'
-    case 'MEDIUM': return '中风险（MEDIUM）'
-    case 'LOW': return '低风险（LOW）'
-    default: return level || '未评估'
+    case 'HIGH': return '高风险'
+    case 'MEDIUM': return '中风险'
+    case 'LOW': return '低风险'
+    default: return '未评估'
   }
 }
 
-function confidenceTagType(confidence) {
-  switch (String(confidence || '').toUpperCase()) {
-    case 'HIGH': return 'danger'
-    case 'MEDIUM': return 'warning'
-    default: return 'info'
-  }
+function confidenceLevel(confidence) {
+  return ['LOW', 'MEDIUM', 'HIGH'].indexOf(String(confidence).toUpperCase()) + 1
 }
 
 function confidenceLabel(confidence) {
-  switch (String(confidence || '').toUpperCase()) {
-    case 'HIGH': return '高置信'
-    case 'MEDIUM': return '中置信'
-    default: return '低置信'
-  }
+  return ['未提供', '低', '中', '高'][confidenceLevel(confidence)]
 }
 
 function isUrgentMedNote(text) {
@@ -878,77 +982,117 @@ function isUrgentMedNote(text) {
   return t.includes('冲突') || t.includes('严禁') || t.includes('禁用') || t.includes('立即停')
 }
 
-// -------------------- 数据加载与交互流程 --------------------
-async function initPage() {
-  stopStepTimer()
-  analyzing.value = false
-  pageLoading.value = true
-  report.value = null
-  failMessage.value = ''
+// -------------------- 交互控制 --------------------
+function handleMoreCommand(cmd) {
+  if (cmd === 'analyze') handleAnalyze()
+  else if (cmd === 'preview') openInputPreview()
+  else if (cmd === 'export') handleExport()
+}
+
+function toggleDiagnosis(idx, d) {
+  if (expandedDiagIdx.value === idx) {
+    expandedDiagIdx.value = -1
+    activeEvidence.value = null
+    return
+  }
   activeEvidence.value = null
+  expandedDiagIdx.value = idx
+  if (isLocated(d)) {
+    focusEvidence('diag-' + idx, d.startOffset, d.endOffset)
+  }
+}
+
+async function focusEvidence(key, startOffset, endOffset) {
+  if (startOffset == null || endOffset == null || startOffset < 0 || endOffset <= startOffset) {
+    ElMessage.info('该条目未定位到原文，请人工核实')
+    return
+  }
+  activeEvidence.value = {
+    key: String(key),
+    startOffset: Number(startOffset),
+    endOffset: Number(endOffset)
+  }
+  await nextTick()
+  readerRef.value?.scrollToEvidence(String(key))
+}
+
+function handleQuoteClick(key, item) {
+  if (isLocated(item)) {
+    focusEvidence(key, item.startOffset, item.endOffset)
+  }
+}
+
+function handleMarkClick(evidenceKey) {
+  if (!evidenceKey) return
+  if (activeEvidence.value?.key === String(evidenceKey)) {
+    activeEvidence.value = null
+    return
+  }
+  const entry = evidenceItems.value.find((e) => e.key === String(evidenceKey))
+  if (entry && isLocated(entry.item)) {
+    focusEvidence(entry.key, entry.item.startOffset, entry.item.endOffset)
+  }
+}
+
+// -------------------- 数据加载与分析 --------------------
+async function initPage(autoStart = false) {
+  if (pageLoading.value) return
+  pageLoading.value = true
+  loadFailed.value = false
+  activeEvidence.value = null
+  expandedDiagIdx.value = -1
+  activeTab.value = 'overview'
+  report.value = null
+  recordDetail.value = null
+  versions.value = []
+  selectedVersionId.value = null
+  previewRawContent.value = ''
   try {
-    const [detail, vList] = await Promise.all([
-      getRecordDetail(recordId.value),
-      listRecordVersions(recordId.value)
-    ])
-    recordDetail.value = detail || null
-    versions.value = Array.isArray(vList) ? vList : []
-
-    const queryReportId = route.query.reportId ? Number(route.query.reportId) : null
-    if (queryReportId) {
-      try {
-        await loadReportById(queryReportId)
-      } catch (err) {
-        ElMessage.warning(err.message || '未找到指定报告，已展示当前版本')
-        await selectDefaultVersionWithoutReport()
-      }
-    } else {
-      await selectDefaultVersionWithoutReport()
+    if (!Number.isSafeInteger(recordId) || recordId <= 0) throw new Error('病历编号无效')
+    const [detail, vList] = await Promise.all([getRecordDetail(recordId), listRecordVersions(recordId)])
+    if (disposed) return
+    if (detail?.id !== recordId || !Array.isArray(vList)) {
+      throw new Error('病历或版本信息缺失')
     }
-    loadModelPreviewSilently(selectedVersionId.value)
-
-    // B 页面跳转带 autoStart=1 且当前版本无报告时自动发起分析
-    if (String(route.query.autoStart || '') === '1' && !report.value && !isHistoricalVersion.value) {
+    recordDetail.value = detail
+    versions.value = vList
+    if ('reportId' in initialQuery) {
+      const id = Number(initialQuery.reportId)
+      if (!Number.isSafeInteger(id) || id <= 0) throw new Error('报告编号无效')
+      await loadReportById(id)
+    } else {
+      selectedVersionId.value = 'versionId' in initialQuery ? Number(initialQuery.versionId) : detail.currentVersionId
+      if (!currentVersionObj.value) throw new Error('找不到当前病历版本')
+      await loadSelectedVersion()
+    }
+    if (!disposed && autoStart && !report.value && !isHistoricalVersion.value) {
+      pageLoading.value = false
       await handleAnalyze()
     }
-  } catch (err) {
-    ElMessage.error(err.message || '加载病历基础信息失败，请检查权限或病历是否存在')
+  } catch {
+    loadFailed.value = true
   } finally {
     pageLoading.value = false
   }
 }
 
-async function selectDefaultVersionWithoutReport() {
-  const defaultVid = (recordDetail.value && recordDetail.value.currentVersionId) ||
-    (versions.value.length ? versionKeyOf(versions.value[0]) : null)
-  selectedVersionId.value = defaultVid
-  previewRawContent.value = await resolveVersionRaw(defaultVid)
-  report.value = null
-  failMessage.value = ''
-
-  if (!defaultVid) return
-  let candidates = []
-  try {
-    const page = await pageReports({ recordId: recordId.value, pageNum: 1, pageSize: 50 })
-    candidates = (page?.list || []).filter((r) => r.versionId === defaultVid)
-  } catch (e) {
-    candidates = []
+/** 报告查询失败不可回退到待分析，否则可能误触重复分析。 */
+async function loadSelectedVersion() {
+  const id = selectedVersionId.value
+  if (!id) throw new Error('缺少病历版本')
+  const version = currentVersionObj.value
+  previewRawContent.value = await resolveVersionRaw(id)
+  let target = version?.reportId || version?.latestReportId
+  if (!target && id === recordDetail.value?.currentVersionId) target = recordDetail.value.latestReportId
+  if (!target && version?.hasReport !== false) {
+    const page = await pageReports({ recordId, pageNum: 1, pageSize: 50 })
+    if (!Array.isArray(page?.list)) throw new Error('报告列表缺失')
+    const candidates = page.list.filter(r => r.versionId === id).sort((a, b) => b.reportId - a.reportId)
+    target = candidates.find(r => r.status !== 'SUPERSEDED')?.reportId || candidates[0]?.reportId
+    if (!target && version?.hasReport) throw new Error('未找到该版本报告')
   }
-  const activeCandidate = candidates
-    .filter((r) => r.status !== 'SUPERSEDED')
-    .sort((a, b) => Number(b.reportId || 0) - Number(a.reportId || 0))[0]
-  const fallbackVidReport = currentVersionObj.value?.reportId
-  const targetReportId = activeCandidate?.reportId || fallbackVidReport
-
-  if (targetReportId) {
-    try {
-      await loadReportById(targetReportId)
-      return
-    } catch (e) {
-      // 回退为空态展示原文
-    }
-  }
-  report.value = null
+  if (target) await loadReportById(target)
+  else if (!previewRawContent.value) throw new Error('未获取到病历原文')
 }
 
 async function resolveVersionRaw(vId) {
@@ -965,74 +1109,42 @@ async function resolveVersionRaw(vId) {
 
 async function loadReportById(id) {
   const data = await getReportDetail(id)
-  if (!data) {
-    throw new Error('报告不存在或已被删除')
+  if (data?.reportId !== id || data.recordId !== recordId ||
+      !versions.value.some(v => versionKeyOf(v) === data.versionId) ||
+      (selectedVersionId.value != null && selectedVersionId.value !== data.versionId)) {
+    throw new Error('报告与当前病历或版本不匹配')
   }
   report.value = data
-  selectedVersionId.value = data.versionId || selectedVersionId.value
-  previewRawContent.value = data.rawContent || previewRawContent.value
-  activeEvidence.value = null
-  failMessage.value = ''
+  selectedVersionId.value = data.versionId
+  previewRawContent.value = data.rawContent || ''
 }
 
-async function handleVersionChange(vId) {
-  if (!vId) return
-  activeEvidence.value = null
-  failMessage.value = ''
-  report.value = null
-  previewRawContent.value = await resolveVersionRaw(vId)
-
-  let candidates = []
-  try {
-    const page = await pageReports({ recordId: recordId.value, pageNum: 1, pageSize: 50 })
-    candidates = (page?.list || []).filter((r) => r.versionId === vId)
-  } catch (e) {
-    candidates = []
-  }
-  const nonSuperseded = candidates
-    .filter((r) => r.status !== 'SUPERSEDED')
-    .sort((a, b) => Number(b.reportId || 0) - Number(a.reportId || 0))[0]
-  const anyReport = candidates.sort((a, b) => Number(b.reportId || 0) - Number(a.reportId || 0))[0]
-  const versionItem = versions.value.find((item) => versionKeyOf(item) === vId)
-  const targetId = nonSuperseded?.reportId || anyReport?.reportId || versionItem?.reportId || null
-
-  loadModelPreviewSilently(vId)
-  if (targetId) {
-    try {
-      await loadReportById(targetId)
-    } catch (err) {
-      ElMessage.warning(err.message || '加载该版本报告失败')
-    }
-  }
+// 版本切换同步地址，刷新或从复核页返回后仍打开选中的版本。
+function handleVersionChange(id) {
+  const version = versions.value.find(v => versionKeyOf(v) === id)
+  if (!version || analyzing.value || pageLoading.value) return
+  const target = version.reportId || version.latestReportId
+  router.replace({ query: target ? { reportId: target } : { versionId: id } })
 }
 
-async function switchToLatestVersion() {
-  const latestVid = recordDetail.value?.currentVersionId
-  if (!latestVid) return
-  selectedVersionId.value = latestVid
-  await handleVersionChange(latestVid)
+function switchToLatestVersion() {
+  handleVersionChange(recordDetail.value?.currentVersionId)
 }
 
-async function loadModelPreviewSilently(vId) {
-  if (!vId) {
-    modelPreviewInfo.value = null
-    return
-  }
-  try {
-    modelPreviewInfo.value = await previewModelInput(vId, selectedTemplateId.value)
-  } catch (e) {
-    // 静默降级，不阻塞分析主流程
-  }
-}
-
+/** 仅在用户打开预览时请求，失败后不能保留上一次的外发文本。 */
 async function openInputPreview() {
-  if (!selectedVersionId.value) return
+  if (!selectedVersionId.value || previewLoading.value || loadFailed.value) return
   previewDialogVisible.value = true
+  modelPreviewInfo.value = null
   previewLoading.value = true
   try {
-    modelPreviewInfo.value = await previewModelInput(selectedVersionId.value, selectedTemplateId.value)
+    const info = await previewModelInput(selectedVersionId.value, selectedTemplateId.value)
+    if (info?.recordId !== recordId || info.versionId !== selectedVersionId.value) {
+      throw new Error('预览与当前病历版本不匹配')
+    }
+    modelPreviewInfo.value = info
   } catch (err) {
-    ElMessage.error(err?.message || '加载脱敏预览失败')
+    if (!disposed) ElMessage.error(err?.message || '加载脱敏预览失败')
   } finally {
     previewLoading.value = false
   }
@@ -1047,9 +1159,7 @@ function startStepTimer() {
   stopStepTimer()
   analysisStep.value = 0
   stepTimer = setInterval(() => {
-    if (analysisStep.value < ANALYZE_STEPS.length - 1) {
-      analysisStep.value += 1
-    }
+    if (analysisStep.value < ANALYZE_STEPS.length - 1) analysisStep.value += 1
   }, 1800)
 }
 
@@ -1061,7 +1171,7 @@ function stopStepTimer() {
 }
 
 async function handleAnalyze() {
-  if (analyzing.value) return
+  if (disposed || analyzing.value || loadFailed.value) return
   if (!selectedVersionId.value) {
     ElMessage.warning('请先选择要分析的病历版本')
     return
@@ -1070,13 +1180,6 @@ async function handleAnalyze() {
     ElMessage.warning('仅支持对病历当前最新版本发起分析，请先切换至最新版本')
     return
   }
-  // 保留左侧原文预览内容，供分析中/失败后继续对照
-  if (report.value && report.value.versionId === selectedVersionId.value && report.value.rawContent) {
-    previewRawContent.value = report.value.rawContent
-  } else if (!previewRawContent.value) {
-    previewRawContent.value = await resolveVersionRaw(selectedVersionId.value)
-  }
-
   const targetVersionId = selectedVersionId.value
   const buildBody = (confirmed) => {
     const body = { confirmed }
@@ -1093,13 +1196,9 @@ async function handleAnalyze() {
     try {
       result = await triggerAnalysis(targetVersionId, buildBody(false))
     } catch (err) {
-      if (err && err.code === 409) {
-        const msg = err.message || '该版本已存在分析报告，是否确认重新分析？'
-        if (msg.includes('正在分析中')) {
-          ElMessage.warning(msg)
-          return
-        }
-        // 已有报告冲突 → 二次确认弹窗
+      if (disposed) return
+      if (isRepeatAnalysisConflict(err)) {
+        const msg = err.message
         try {
           await ElMessageBox.confirm(msg, '重复分析确认', {
             confirmButtonText: '确认重新分析',
@@ -1107,11 +1206,10 @@ async function handleAnalyze() {
             type: 'warning'
           })
         } catch (cancelAction) {
-          // 用户取消，保留原报告展示
           ElMessage.info('已取消本次重新分析')
           return
         }
-        // 确认后以 confirmed=true 再次提交
+        if (disposed) return
         startStepTimer()
         result = await triggerAnalysis(targetVersionId, buildBody(true))
       } else {
@@ -1119,39 +1217,27 @@ async function handleAnalyze() {
       }
     }
 
+    if (disposed) return
+    if (!result?.reportId) {
+      loadFailed.value = true
+      report.value = null
+      return
+    }
     ElMessage.success('智能分析完成')
-    await refreshVersionsOnly()
-    await loadReportById(result.reportId)
-    selectedVersionId.value = targetVersionId
-    try {
-      recordDetail.value = await getRecordDetail(recordId.value)
-    } catch (e) {
-      // 静默忽略详情刷新异常
-    }
-    router.replace({ query: { ...route.query, reportId: result.reportId } }).catch(() => {})
+    // 成功后只读新报告。即使读取失败，刷新和重试也不能重新发送分析请求。
+    await router.replace({ query: { reportId: result.reportId } })
   } catch (err) {
-    const msg = (err && err.message) ? err.message : '智能分析失败，请稍后重试'
-    failMessage.value = msg
-    report.value = null
-    ElMessage.error(msg)
-    try {
-      const fresh = await getRecordDetail(recordId.value)
-      if (fresh) recordDetail.value = fresh
-    } catch (e) {
-      // 忽略状态同步异常
+    if (disposed) return
+    if (err?.code === 409) {
+      ElMessage.warning(err.message)
+      await initPage()
+      return
     }
+    failMessage.value = err?.message || '智能分析失败，请稍后重试'
+    ElMessage.error(failMessage.value)
   } finally {
     analyzing.value = false
     stopStepTimer()
-  }
-}
-
-async function refreshVersionsOnly() {
-  try {
-    const list = await listRecordVersions(recordId.value)
-    if (Array.isArray(list)) versions.value = list
-  } catch (e) {
-    // 静默处理版本列表刷新
   }
 }
 
@@ -1159,55 +1245,9 @@ function clearFailToReport() {
   failMessage.value = ''
 }
 
-// -------------------- 原文定位与高亮联动 --------------------
-async function focusEvidence(key, startOffset, endOffset) {
-  if (startOffset == null || endOffset == null || startOffset < 0 || endOffset <= startOffset) {
-    ElMessage.info('该条目未定位到原文，请人工核实')
-    return
-  }
-  activeEvidence.value = {
-    key: String(key),
-    startOffset: Number(startOffset),
-    endOffset: Number(endOffset)
-  }
-  await nextTick()
-  scrollToEvidenceKey(String(key))
-}
-
-function scrollToEvidenceKey(key) {
-  const box = rawBoxRef.value
-  if (!box) return
-  const safeKey = String(key || '').replace(/["\\]/g, '')
-  let el = safeKey ? box.querySelector(`[data-evidence-id="${safeKey}"]`) : null
-  if (!el) {
-    el = box.querySelector('.evidence-mark.active') || box.querySelector('mark.evidence-mark')
-  }
-  if (el && typeof el.scrollIntoView === 'function') {
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }
-}
-
-function handleQuoteClick(key, item) {
-  if (isLocated(item)) {
-    focusEvidence(key, item.startOffset, item.endOffset)
-  }
-}
-
-function handleMarkClick(evidenceKey) {
-  if (!evidenceKey) return
-  const entry = evidenceItems.value.find((e) => e.key === String(evidenceKey))
-  if (entry && isLocated(entry.item)) {
-    focusEvidence(entry.key, entry.item.startOffset, entry.item.endOffset)
-  }
-}
-
-// -------------------- 导航与导出 --------------------
 function goBack() {
-  if (window.history.length > 1) {
-    router.back()
-  } else {
-    router.push('/records')
-  }
+  if (window.history.length > 1) router.back()
+  else router.push('/records')
 }
 
 function goReview() {
@@ -1227,15 +1267,12 @@ async function handleExport() {
     const res = await exportReportMarkdown(report.value.reportId)
     let fileName = `分析报告_${report.value.recordNo || report.value.recordId}_v${report.value.versionNo || ''}.md`
     let content = ''
-    if (typeof res === 'string') {
-      content = res
-    } else if (res && typeof res === 'object') {
+    if (typeof res === 'string') content = res
+    else if (res && typeof res === 'object') {
       content = res.content || ''
       if (res.fileName) fileName = res.fileName
     }
-    if (!content) {
-      throw new Error('导出内容为空')
-    }
+    if (!content) throw new Error('导出内容为空')
     const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -1247,21 +1284,20 @@ async function handleExport() {
     URL.revokeObjectURL(url)
     ElMessage.success('报告导出成功')
   } catch (err) {
-    ElMessage.warning(err?.message || '当前环境暂不支持在线导出，您可使用浏览器打印功能保存报告')
+    ElMessage.warning(err?.message || '当前环境暂不支持在线导出，可使用浏览器打印保存')
   }
 }
 
-// -------------------- AI 问答抽屉 --------------------
 function openChatDrawer() {
   chatDrawerVisible.value = true
-  loadChats()
+  if (!sending.value && !chatLoading.value) loadChats()
 }
 
 async function loadChats() {
-  if (!recordId.value) return
+  if (!recordId) return
   chatLoading.value = true
   try {
-    const list = await listChats(recordId.value)
+    const list = await listChats(recordId)
     chatMessages.value = Array.isArray(list) ? list : []
     scrollChatToBottom()
   } catch (err) {
@@ -1272,27 +1308,23 @@ async function loadChats() {
 }
 
 async function handleSendChat(quickText) {
-  if (sending.value) return
+  if (disposed || sending.value || chatLoading.value) return
   const text = (typeof quickText === 'string' ? quickText : chatInput.value || '').trim()
   if (!text) return
   if (text.length > 500) {
     ElMessage.warning('提问内容最长500字')
     return
   }
-
   sending.value = true
   pendingQuestion.value = text
   chatInput.value = ''
   scrollChatToBottom()
-
   try {
-    await sendChat(recordId.value, {
+    await sendChat(recordId, {
       versionId: selectedVersionId.value || report.value?.versionId || undefined,
       question: text
     })
-    // 发送成功后重新拉取后端持久化列表，确保与数据库完全一致
-    const list = await listChats(recordId.value)
-    chatMessages.value = Array.isArray(list) ? list : chatMessages.value
+    if (!disposed) await loadChats()
   } catch (err) {
     chatInput.value = text
     ElMessage.error(err.message || '发送失败，请稍后重试')
@@ -1314,11 +1346,15 @@ async function handleClearChats() {
     return
   }
   try {
-    await clearChats(recordId.value)
+    if (disposed) return
+    chatLoading.value = true
+    await clearChats(recordId)
     chatMessages.value = []
     ElMessage.success('已清空对话记录')
   } catch (err) {
     ElMessage.error(err.message || '清空对话失败')
+  } finally {
+    chatLoading.value = false
   }
 }
 
@@ -1329,22 +1365,17 @@ function scrollChatToBottom() {
   })
 }
 
-// -------------------- 生命周期与路由联动 --------------------
-watch(() => route.params.id, (newId, oldId) => {
-  if (newId && newId !== oldId) initPage()
+watch(activeTab, () => {
+  activeEvidence.value = null
+  expandedDiagIdx.value = -1
+  nextTick(() => {
+    if (workspaceScrollRef.value) workspaceScrollRef.value.scrollTop = 0
+  })
 })
 
-watch(() => route.query.reportId, (newId) => {
-  if (newId && Number(newId) !== report.value?.reportId && !analyzing.value) {
-    loadReportById(Number(newId)).catch(() => {})
-  }
-})
-
-onMounted(() => {
-  initPage()
-})
-
+onMounted(() => initPage(initialQuery.autoStart === '1'))
 onUnmounted(() => {
+  disposed = true
   stopStepTimer()
 })
 </script>
@@ -1352,599 +1383,877 @@ onUnmounted(() => {
 <style scoped>
 .analysis-page {
   width: 100%;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
-.toolbar-card {
+/* 极简单行页头 */
+.page-head {
+  flex-shrink: 0;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 14px 18px;
-  margin-bottom: 12px;
+  gap: 16px;
+  min-height: 36px;
 }
 
-.toolbar-left,
-.toolbar-badges,
-.toolbar-actions {
+.head-left,
+.head-right {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
+  min-width: 0;
 }
 
-.record-title-wrap {
-  margin: 0 6px;
-  max-width: 300px;
+.head-left {
+  flex: 1;
 }
 
-.record-title {
-  font-size: 15px;
+.back-link {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary, #4d656d);
+  font-family: inherit;
+  font-size: var(--font-sm, 13px);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 4px 0;
+  border-radius: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.back-link:hover {
+  color: var(--text-main, #10242d);
+  background: #ededed;
+}
+
+.head-sep {
+  color: #c5d1d2;
+  flex-shrink: 0;
+}
+
+.head-title {
+  margin: 0;
+  font-size: var(--font-md, 16px);
   font-weight: 600;
-  color: var(--text-main);
+  color: var(--text-main, #10242d);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.record-no {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-top: 2px;
-}
-
 .version-select {
-  width: 180px;
+  width: 72px;
+  flex-shrink: 0;
 }
 
-.meta-text {
-  font-size: 12px;
-  color: var(--text-secondary);
+.head-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--font-sm, 13px);
+  font-weight: 500;
+  white-space: nowrap;
+  padding-right: 4px;
 }
 
+.status-icon {
+  font-size: 14px;
+}
+
+.ghost-action {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary, #4d656d);
+  font-family: inherit;
+  font-size: var(--font-sm, 13px);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.ghost-action:hover {
+  color: var(--text-main, #10242d);
+  background: #ededed;
+}
+
+.icon-more-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary, #4d656d);
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.icon-more-btn:hover {
+  color: var(--text-main, #10242d);
+  background: #ededed;
+}
+
+.primary-cta {
+  height: 30px;
+  padding: 0 14px;
+}
+
+/* 语义色 */
+.tone-danger { color: var(--danger-color, #b83b3b); }
+.tone-warn { color: var(--warning-color, #a36718); }
+.tone-ok { color: var(--success-color, #1d7d61); }
+.tone-muted { color: var(--text-secondary, #4d656d); }
+.tone-main { color: var(--text-main, #10242d); }
+.font-medium { font-weight: 500; }
+
+/* 单行轻量提示 */
+.inline-notice {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: #eef4f3;
+  color: var(--text-secondary, #4d656d);
+  font-size: var(--font-xs, 12px);
+}
+
+.inline-notice.is-warn {
+  background: #fbf5ea;
+  color: #8c5c19;
+}
+
+.notice-link {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--primary-color, #0d827a);
+  font-family: inherit;
+  font-size: var(--font-xs, 12px);
+  font-weight: 500;
+  cursor: pointer;
+  margin-left: auto;
+}
+
+/* 50:50 双栏 */
 .analysis-split {
-  height: calc(100vh - 215px);
-  min-height: 480px;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  background: var(--card-bg);
+  border-radius: var(--card-radius);
+  overflow: hidden;
 }
 
-.left-raw-panel {
+/* 右栏分析工作区 */
+.analysis-workspace {
+  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  border-left: 1px solid var(--border-soft);
   overflow: hidden;
-  padding: 0;
 }
 
-.pane-header {
-  padding: 14px 18px 10px;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.pane-title {
+.tab-bar {
+  flex-shrink: 0;
+  height: var(--reader-head-height, 56px);
+  box-sizing: border-box;
   display: flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-  font-size: 15px;
-  color: var(--text-main);
-}
-
-.pane-sub-tip {
-  margin-left: auto;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--text-muted);
-}
-
-.patient-summary-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 18px;
-  background: #fafbfd;
-  border-bottom: 1px solid var(--border-color);
-  font-size: 13px;
-}
-
-.patient-sep {
-  margin-left: 10px;
-  color: var(--text-secondary);
-}
-
-.raw-content-box {
-  flex: 1;
-  overflow-y: auto;
-  padding: 16px 20px;
-  white-space: pre-wrap;
-  line-height: 1.95;
-  font-size: 14px;
-  color: var(--text-main);
-  word-break: break-word;
+  align-items: stretch;
+  gap: clamp(18px, 1.8vw, 36px);
+  padding: 0 var(--panel-inset);
+  border-bottom: 1px solid var(--border-soft, #ededed);
   background: #ffffff;
 }
 
-.raw-content-box :deep(mark.evidence-mark) {
-  background-color: #fff3b0;
-  color: inherit;
-  border-radius: 4px;
-  padding: 1px 2px;
-  border: 2px solid transparent;
-  cursor: pointer;
-  transition: background-color 0.2s ease;
-}
-
-.raw-content-box :deep(mark.evidence-mark.active) {
-  background-color: #ffd666;
-  border: 2px solid #fa8c16;
-  animation: evidence-pulse 1.5s ease-in-out infinite;
-}
-
-.raw-empty {
-  color: var(--text-muted);
-  text-align: center;
-  padding-top: 60px;
-}
-
-.unmatched-notice {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 14px;
-  padding: 8px 12px;
-  font-size: 12px;
-  color: #595959;
-  background: #fafafa;
-  border: 1px solid #e8e8e8;
-  border-radius: 6px;
-}
-
-.legend-bar {
-  display: flex;
-  gap: 18px;
-  padding: 10px 18px;
-  border-top: 1px solid var(--border-color);
-  font-size: 12px;
-  color: var(--text-muted);
-  background: #fafbfd;
-}
-
-.legend-item {
+.tab-btn {
+  appearance: none;
+  position: relative;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary, #4d656d);
+  font-family: inherit;
+  font-size: var(--font-base, 14px);
+  font-weight: 500;
+  height: 100%;
+  padding: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  cursor: pointer;
+  transition: color 0.16s ease;
 }
 
-.legend-color {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  border-radius: 3px;
+.tab-btn:hover {
+  color: var(--text-main, #10242d);
 }
 
-.legend-color.normal {
-  background: #fff3b0;
-  border: 1px solid #f0d878;
+.tab-btn.active {
+  color: var(--primary-color, #0d827a);
+  font-weight: 600;
 }
 
-.legend-color.active {
-  background: #ffd666;
-  border: 2px solid #fa8c16;
+.tab-btn.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--border-focus);
 }
 
-.right-report-panel {
+.tab-count {
+  font-size: var(--font-xs, 12px);
+  color: var(--text-muted, #82979d);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.tab-btn.active .tab-count {
+  color: var(--primary-color, #0d827a);
+}
+
+.workspace-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--reading-gap) var(--panel-inset) 32px;
+}
+
+.tab-pane {
+  overflow-wrap: anywhere;
+}
+
+/* 概览指标带 */
+.overview-metrics {
+  display: grid;
+  align-items: stretch;
+  padding-bottom: var(--reading-gap);
+  margin-bottom: var(--reading-gap);
+  border-bottom: 1px solid var(--border-soft, #ededed);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.metric-cell {
+  appearance: none;
+  border: none;
   background: transparent;
-}
-
-.right-report-panel .page-card {
-  margin-bottom: 14px;
-}
-
-.report-card {
-  border: 1px solid rgba(232, 236, 242, 0.8);
-}
-
-.risk-banner {
-  padding: 12px 14px;
-  border-radius: 8px;
-  border: 1px solid;
-  margin-bottom: 12px;
-}
-
-.risk-banner-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.risk-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-weight: 700;
-  font-size: 15px;
-}
-
-.risk-reason {
-  margin: 8px 0 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: var(--text-main);
-}
-
-.qc-score-badge {
-  padding: 4px 12px;
-  border-radius: 16px;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  border: 1px solid transparent;
-}
-
-.qc-score-badge.score-high {
-  background: #f6ffed;
-  border-color: #b7eb8f;
-  color: #389e0d;
-}
-
-.qc-score-badge.score-mid {
-  background: #fff7e6;
-  border-color: #ffd591;
-  color: #d46b08;
-}
-
-.qc-score-badge.score-low {
-  background: #fff1f0;
-  border-color: #ffa39e;
-  color: #cf1322;
-}
-
-.section-sub-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  margin-bottom: 6px;
-}
-
-.summary-text {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.8;
-  color: var(--text-main);
-}
-
-.reviewed-box {
-  margin-top: 12px;
-  padding: 10px 12px;
-  background: #f6ffed;
-  border: 1px solid #b7eb8f;
-  border-radius: 6px;
-  font-size: 13px;
-}
-
-.reviewed-line {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.reviewed-comment {
-  margin-top: 6px;
-  color: var(--text-main);
-}
-
-.card-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-
-.card-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-main);
-  padding-left: 9px;
-  border-left: 3px solid #1677ff;
-}
-
-.card-hint {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.info-block {
-  margin-bottom: 14px;
-}
-
-.info-block:last-child {
-  margin-bottom: 0;
-}
-
-.info-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  margin-bottom: 6px;
-}
-
-.evidence-line {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  line-height: 1.7;
-}
-
-.list-line {
-  margin-bottom: 4px;
-}
-
-.dot {
-  color: #1677ff;
-  font-weight: bold;
-}
-
-.evidence-value {
-  font-size: 14px;
-  color: var(--text-main);
-}
-
-.allergy-value {
-  font-weight: 600;
-  color: #cf1322;
-}
-
-.tag-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.clickable-tag {
-  cursor: pointer;
-}
-
-.unmatched-sym-tag {
-  color: #8c8c8c;
-  background: #f5f5f5;
-  border-style: dashed;
-  cursor: not-allowed;
-}
-
-.muted-text {
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-.unmatched-plain {
-  font-size: 12px;
-  color: #8c8c8c;
-  cursor: not-allowed;
-}
-
-.diag-list {
+  padding: 0;
+  text-align: left;
+  font-family: inherit;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
 }
 
-.diag-item {
-  padding: 12px 14px;
-  background: #fafbfd;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
+.metric-cell.is-clickable {
+  cursor: pointer;
 }
 
-.diag-head {
+.metric-cell.is-clickable:hover .metric-label {
+  color: var(--primary-color, #0d827a);
+}
+
+.metric-label {
+  font-size: 13px;
+  color: var(--text-secondary);
+  transition: color 0.15s ease;
+}
+
+.metric-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-lg, 20px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+}
+
+.metric-val.tone-danger { color: var(--danger-color); }
+
+.metric-unknown {
+  font-size: 15px;
+  color: var(--text-secondary);
+}
+
+.metric-denom {
+  font-size: var(--font-xs, 12px);
+  font-weight: 400;
+  color: var(--text-muted, #82979d);
+}
+
+/* 风险用标题与图标区分等级，完整依据使用常规正文。 */
+.risk-callout {
+  border-bottom: 1px solid var(--border-soft);
+  padding-bottom: var(--reading-gap);
+}
+
+.callout-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 8px;
 }
 
-.diag-name {
-  font-size: 14.5px;
+.callout-text,
+.prose-text,
+.clean-list,
+.diag-basis,
+.reviewed-comment {
+  max-width: var(--reading-width);
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: var(--reading-size);
+  line-height: 1.8;
+  color: var(--reading-color);
+}
+
+.callout-list {
+  margin: 10px 0 0;
+  padding-left: 1.3em;
+  list-style: disc;
+  font-size: var(--reading-size);
+  line-height: 1.8;
+  color: var(--reading-color);
+}
+
+.callout-list li + li { margin-top: 8px; }
+.doc-block { margin-top: var(--reading-gap); }
+.doc-block.first { margin-top: 0; }
+
+.block-title {
+  margin: 0 0 8px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--text-main);
 }
 
-.diag-basis {
-  margin-top: 6px;
-  font-size: 13px;
-  line-height: 1.7;
-  color: var(--text-secondary);
+.prose-text.tone-danger { color: var(--danger-color); }
+
+.lookup-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border-soft);
 }
 
-.evidence-quote-block {
-  margin-top: 8px;
-  padding: 6px 10px;
-  font-size: 12.5px;
-  color: #5c6b7f;
-  background: #f0f5ff;
-  border-left: 3px solid #91caff;
-  border-radius: 0 4px 4px 0;
-  line-height: 1.6;
-}
-
-.evidence-quote-block.clickable {
+.lookup-row {
+  display: grid;
+  grid-template-columns: 5em 1fr auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--border-soft);
+  padding: 10px 4px;
+  background: transparent;
+  font: inherit;
+  color: var(--reading-color);
+  text-align: left;
   cursor: pointer;
 }
 
-.evidence-quote-block.clickable:hover {
-  background: #e6f4ff;
-  color: #0958d9;
+.lookup-row:hover,
+.lookup-row.is-active { background: #edf6f5; }
+
+.lookup-tag {
+  color: var(--text-secondary);
+  font-size: 13px;
 }
 
-.diag-footer {
-  margin-top: 6px;
+.lookup-text {
+  font-size: var(--reading-size);
+  overflow-wrap: anywhere;
+}
+
+.reviewed-note {
+  margin-top: var(--reading-gap);
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: #f1f8f5;
+}
+
+.reviewed-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--success-color);
+}
+
+.reviewed-comment { margin-top: 8px; }
+
+.text-nav-link.summary-toggle { margin-top: 8px; }
+
+.text-nav-link {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--primary-color, #0d827a);
+  font-family: inherit;
+  font-size: var(--font-sm, 13px);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.text-nav-link:hover {
+  opacity: 0.78;
+}
+
+/* 关键指标行（点击直接定位原文，无重复文字按钮） */
+.stack-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.evidence-row {
+  appearance: none;
+  border: none;
+  background: transparent;
+  width: calc(100% + 20px);
+  padding: 8px 10px;
+  margin: 0 -10px;
+  border-radius: 8px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.16s ease;
+}
+
+.evidence-row:hover:not(.is-disabled) {
+  background: #f5f9f8;
+}
+
+.evidence-row.is-active {
+  background: #edf6f5;
+}
+
+.evidence-row.is-disabled {
+  cursor: default;
+}
+
+.row-locate-icon {
+  color: var(--text-muted, #82979d);
+  opacity: 0.35;
+  flex-shrink: 0;
+  margin-top: 3px;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.lookup-row .row-locate-icon,
+.evidence-row:hover .row-locate-icon,
+.evidence-row.is-active .row-locate-icon,
+.ind-row:hover .row-locate-icon,
+.ind-row.is-active .row-locate-icon {
+  opacity: 1;
+  color: var(--primary-color, #0d827a);
+}
+
+.unmatched-inline {
+  font-size: var(--font-xs, 12px);
+  color: var(--text-muted, #82979d);
+  flex-shrink: 0;
+}
+
+.symptom-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.symptom-item {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-main, #10242d);
+  font-family: inherit;
+  font-size: var(--reading-size);
+  padding: 4px 4px 4px 0;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.symptom-item:hover:not(.is-disabled) {
+  background: #f1f8f7;
+}
+
+.symptom-item.is-active {
+  background: var(--primary-light, #e9f5f3);
+  color: #0b6d67;
+}
+
+.symptom-item.is-disabled {
+  cursor: default;
+  color: var(--text-muted, #82979d);
+}
+
+.sym-loc-icon {
+  font-size: 13px;
+  color: var(--text-muted, #82979d);
+}
+
+/* 极简无边框异常指标表 */
+.indicator-table {
+  border-top: 1px solid var(--border-color, #dedede);
+}
+
+.ind-header,
+.ind-row {
+  display: grid;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr) minmax(0, 1.35fr) 44px;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 6px;
+  border-bottom: 1px solid var(--border-soft, #ededed);
+}
+
+.ind-header {
+  font-size: var(--font-xs, 12px);
+  color: var(--text-muted, #82979d);
+  padding: 9px 6px;
+}
+
+.ind-row {
+  font-size: var(--font-base, 14px);
+  transition: background-color 0.15s ease;
+}
+
+.ind-row.is-clickable {
+  cursor: pointer;
+}
+
+.ind-row.is-clickable:hover,
+.ind-row.is-clickable:focus-visible {
+  background: #f6fafa;
+  outline-color: var(--border-focus);
+}
+
+.ind-row.is-active {
+  background: #edf6f5;
+}
+
+.ind-name {
+  font-weight: 500;
+  color: var(--text-main, #10242d);
+}
+
+.ind-val {
+  color: var(--text-main, #10242d);
+  font-variant-numeric: tabular-nums;
+}
+
+.ind-mean {
+  font-size: var(--font-sm, 13px);
+  color: var(--text-secondary, #4d656d);
+}
+
+.ind-loc-col {
   display: flex;
   justify-content: flex-end;
 }
 
-.suggest-group {
-  margin-bottom: 12px;
+/* 诊断参考列表（渐进展开） */
+.diag-list {
+  border-top: 1px solid var(--border-soft, #ededed);
 }
 
-.suggest-group:last-child {
-  margin-bottom: 0;
+.diag-row {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border-soft, #ededed);
 }
 
-.suggest-sub-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: #1677ff;
-  margin-bottom: 6px;
-}
-
-.suggest-sub-title.warn {
-  color: #d46b08;
-}
-
-.suggest-list {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 13.5px;
-  line-height: 1.8;
-  color: var(--text-main);
-}
-
-.suggest-list li {
-  margin-bottom: 4px;
-}
-
-.med-note-item {
-  background: #fff7e6;
-  border-left: 3px solid #fa8c16;
-  padding: 5px 10px;
-  border-radius: 4px;
-  list-style: none;
-  margin-left: -18px;
-  margin-bottom: 6px !important;
-  color: #874d00;
-}
-
-.med-note-item.urgent {
-  background: #fff1f0;
-  border-left-color: #cf1322;
-  color: #a8071a;
-  font-weight: 500;
-}
-
-.analyzing-card {
-  padding: 28px 26px;
-}
-
-.analyzing-header {
+.diag-head-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  width: 100%;
+  padding: 2px 0;
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-bottom: 22px;
-}
-
-.analyzing-icon {
-  font-size: 32px;
-  color: #1677ff;
-}
-
-.analyzing-title {
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-.analyzing-sub {
-  font-size: 13px;
-  color: var(--text-secondary);
-  margin-top: 4px;
-}
-
-.steps-box {
-  display: flex;
-  flex-direction: column;
+  justify-content: space-between;
   gap: 12px;
-  padding: 14px 16px;
-  background: #f8fafc;
-  border-radius: 8px;
-  border: 1px solid var(--border-color);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
 }
 
-.step-item {
+.diag-title-group {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 13.5px;
-  color: var(--text-muted);
-  transition: color 0.25s ease;
+  gap: 8px;
+  min-width: 0;
 }
 
-.step-index {
+.diag-arrow {
+  color: var(--text-muted, #82979d);
+  transition: transform 0.2s ease;
+  flex-shrink: 0;
+}
+
+.diag-arrow.open {
+  transform: rotate(90deg);
+  color: var(--primary-color, #0d827a);
+}
+
+.diag-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-main, #10242d);
+}
+
+.diag-conf {
+  font-size: 13px;
+  font-weight: 500;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  font-size: 12px;
-  background: #e8ecf2;
-  color: #5c6b7f;
+  gap: 6px;
+  color: #485c79;
 }
 
-.step-item.active {
-  color: #1677ff;
-  font-weight: 600;
-}
-
-.step-item.active .step-index {
-  background: #1677ff;
-  color: #fff;
-}
-
-.step-item.done {
-  color: #389e0d;
-}
-
-.step-item.done .step-index {
-  background: #f6ffed;
-  color: #389e0d;
-  border: 1px solid #b7eb8f;
-}
-
-.failed-card {
-  padding: 20px;
-}
-
-.failed-actions {
+.confidence-bars {
   display: flex;
-  justify-content: center;
-  gap: 10px;
+  align-items: flex-end;
+  gap: 2px;
 }
 
-.failed-tip {
-  margin-top: 16px;
-  padding: 10px 14px;
-  font-size: 12.5px;
+.confidence-bars i { width: 3px; height: 5px; background: #dce1e8; }
+.confidence-bars i:nth-child(2) { height: 9px; }
+.confidence-bars i:last-child { height: 13px; }
+.confidence-bars .filled { background: #536e98; }
+
+.diag-basis { margin: 8px 0 0 22px; }
+
+.diag-detail {
+  margin: 12px 0 0 22px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #f8fbfa;
+}
+
+.diag-quote {
+  font-size: var(--font-sm, 13px);
   line-height: 1.7;
-  color: #5c6b7f;
-  background: #f8fafc;
+  color: var(--text-main, #10242d);
+}
+
+.diag-quote.is-clickable {
+  cursor: pointer;
+}
+
+.diag-quote.is-clickable:hover {
+  color: var(--primary-color, #0d827a);
+}
+
+.quote-label {
+  color: var(--text-muted, #82979d);
+  margin-right: 4px;
+}
+
+.diag-loc-bar {
+  margin-top: 8px;
+}
+
+/* 临床建议列表 */
+.clean-list { padding-left: 18px; max-width: none; }
+
+.clean-list li {
+  margin-bottom: 8px;
+}
+
+.clean-list li.is-urgent-line {
+  list-style: none;
+  margin-left: -18px;
+  padding: 0;
   border-radius: 6px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.urgent-inline-icon {
+  margin-top: 4px;
+  flex-shrink: 0;
+  color: var(--danger-color);
+}
+
+.muted-empty {
+  margin: 0;
+  font-size: var(--font-sm, 13px);
+  color: var(--text-muted, #82979d);
+}
+
+/* 状态态（分析中/失败/空态） */
+.state-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.state-box,
+.analyzing-box {
+  max-width: 420px;
+  width: 100%;
+  text-align: center;
+}
+
+.analyzing-box {
   text-align: left;
 }
 
-.empty-card {
-  padding: 40px 20px;
+.analyzing-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
 }
 
-.empty-tip {
-  margin-top: 10px;
-  font-size: 12px;
-  color: var(--text-muted);
+.analyzing-spinner {
+  font-size: 28px;
+  color: var(--primary-color, #0d827a);
 }
 
-/* 问答抽屉样式 */
+.state-icon {
+  font-size: 36px;
+  margin-bottom: 12px;
+}
+
+.state-icon.is-danger {
+  color: var(--danger-color, #b83b3b);
+}
+
+.state-title {
+  font-size: var(--font-md, 16px);
+  font-weight: 600;
+  color: var(--text-main, #10242d);
+}
+
+.state-sub {
+  margin: 8px 0 0;
+  font-size: var(--font-sm, 13px);
+  line-height: 1.7;
+  color: var(--text-secondary, #4d656d);
+}
+
+.state-actions {
+  margin-top: 20px;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.state-tip {
+  margin: 16px 0 0;
+  font-size: var(--font-xs, 12px);
+  line-height: 1.6;
+  color: var(--text-muted, #82979d);
+}
+
+.step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 10px;
+  background: #f8fbfa;
+}
+
+.step-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--font-sm, 13px);
+  color: var(--text-muted, #82979d);
+}
+
+.step-row.active {
+  color: var(--primary-color, #0d827a);
+  font-weight: 500;
+}
+
+.step-row.done {
+  color: var(--success-color, #1d7d61);
+}
+
+.step-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #e5eceb;
+  color: var(--text-secondary, #4d656d);
+  font-size: var(--font-xs, 12px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.step-row.active .step-dot {
+  background: var(--primary-color, #0d827a);
+  color: #ffffff;
+}
+
+.step-row.done .step-dot {
+  background: #e7f6f0;
+  color: var(--success-color, #1d7d61);
+}
+
+/* 轻量过渡动效（180ms） */
+.tab-fade-enter-active,
+.tab-fade-leave-active,
+.collapse-fade-enter-active,
+.collapse-fade-leave-active {
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.tab-fade-enter-from,
+.tab-fade-leave-to,
+.collapse-fade-enter-from,
+.collapse-fade-leave-to {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+/* 抽屉与弹窗 */
 .drawer-header {
   display: flex;
   align-items: center;
@@ -1954,15 +2263,15 @@ onUnmounted(() => {
 }
 
 .drawer-title {
-  font-size: 16px;
+  font-size: var(--font-md, 16px);
   font-weight: 600;
-  color: var(--text-main);
+  color: var(--text-main, #10242d);
 }
 
 .drawer-subtitle {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-top: 4px;
+  font-size: var(--font-xs, 12px);
+  color: var(--text-muted, #82979d);
+  margin-top: 3px;
 }
 
 .chat-container {
@@ -1976,8 +2285,8 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border-color);
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-soft, #ededed);
 }
 
 .quick-questions .el-button + .el-button {
@@ -1987,21 +2296,20 @@ onUnmounted(() => {
 .chat-messages {
   flex: 1;
   overflow-y: auto;
-  padding: 4px 2px;
-  background: #f8fafc;
+  padding: 6px 4px;
+  background: #f8fbfa;
   border-radius: 8px;
 }
 
 .chat-empty-tip {
   padding: 20px 16px;
-  font-size: 13px;
-  line-height: 1.8;
-  color: var(--text-secondary);
+  font-size: var(--font-sm, 13px);
+  line-height: 1.75;
+  color: var(--text-secondary, #4d656d);
 }
 
 .chat-msg-row {
   display: flex;
-  justify-content: flex-start;
   margin-bottom: 12px;
   padding: 0 10px;
 }
@@ -2014,91 +2322,36 @@ onUnmounted(() => {
   max-width: 86%;
   border-radius: 10px;
   padding: 9px 12px;
-  font-size: 13.5px;
+  font-size: var(--font-base, 14px);
   line-height: 1.7;
-  box-shadow: 0 1px 3px rgba(15, 31, 56, 0.05);
 }
 
 .user-bubble {
-  background: #1677ff;
+  background: #0f2c33;
   color: #ffffff;
-  border-bottom-right-radius: 2px;
 }
 
 .ai-bubble {
   background: #ffffff;
-  color: var(--text-main);
-  border: 1px solid #e8ecf2;
-  border-bottom-left-radius: 2px;
+  color: var(--text-main, #10242d);
 }
 
 .bubble-meta {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 6px;
-  font-size: 11px;
-  opacity: 0.8;
+  font-size: var(--font-xs, 12px);
+  opacity: 0.78;
   margin-bottom: 4px;
 }
 
 .msg-version-badge {
-  font-size: 10.5px;
-  padding: 0 5px;
-  border-radius: 3px;
-  background: rgba(0, 0, 0, 0.08);
-}
-
-.user-bubble .msg-version-badge {
-  background: rgba(255, 255, 255, 0.24);
+  font-family: var(--font-mono);
+  font-size: var(--font-xs, 12px);
 }
 
 .msg-other-ver-tip {
-  font-size: 10.5px;
-  padding: 0 5px;
-  border-radius: 3px;
-  background: #fff7e6;
-  color: #d46b08;
-}
-
-.chat-msg-row.other-version .chat-bubble {
-  opacity: 0.78;
-}
-
-.drawer-model-meta {
-  font-size: 11.5px;
-  color: var(--text-muted);
-  margin-top: 2px;
-}
-
-.preview-meta-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px 16px;
-  font-size: 13px;
-  color: var(--text-main);
-}
-
-.preview-rule-note {
-  margin-top: 6px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.preview-text-box {
-  margin: 0;
-  max-height: 380px;
-  overflow-y: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-  padding: 12px;
-  background: #f8fafc;
-  border: 1px solid #e8ecf2;
-  border-radius: 6px;
-  font-family: Consolas, Monaco, 'Courier New', monospace;
-  font-size: 12.5px;
-  line-height: 1.65;
-  color: var(--text-main);
+  color: var(--warning-color, #a36718);
 }
 
 .bubble-text {
@@ -2110,12 +2363,12 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--text-secondary);
-  font-size: 13px;
+  color: var(--text-secondary, #4d656d);
+  font-size: var(--font-sm, 13px);
 }
 
 .chat-input-area {
-  border-top: 1px solid var(--border-color);
+  border-top: 1px solid var(--border-soft, #ededed);
   padding-top: 10px;
 }
 
@@ -2124,15 +2377,56 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   margin-top: 8px;
-  gap: 8px;
 }
 
 .chat-disclaimer {
-  font-size: 11.5px;
-  color: var(--text-muted);
+  font-size: var(--font-xs, 12px);
+  color: var(--text-muted, #82979d);
 }
 
-.chat-drawer :deep(.el-drawer__body) {
-  padding-top: 8px;
+.preview-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 16px;
+  font-size: var(--font-sm, 13px);
+  color: var(--text-main, #10242d);
+}
+
+.preview-rule-note {
+  margin-top: 6px;
+  font-size: var(--font-xs, 12px);
+  color: var(--text-secondary, #4d656d);
+}
+
+.preview-text-box {
+  margin: 0;
+  max-height: 380px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 12px;
+  background: #f8fbfa;
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: var(--font-xs, 12px);
+  line-height: 1.65;
+}
+
+@media (max-width: 992px) {
+  .analysis-workspace {
+    border-left: none;
+    border-top: 1px solid var(--border-soft);
+  }
+  .analysis-split {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .head-title {
+    max-width: 240px;
+  }
+  .ind-header,
+  .ind-row {
+    grid-template-columns: 88px 1fr 1fr 32px;
+  }
 }
 </style>

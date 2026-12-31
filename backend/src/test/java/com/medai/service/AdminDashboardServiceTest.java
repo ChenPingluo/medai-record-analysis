@@ -77,7 +77,7 @@ class AdminDashboardServiceTest {
         AdminDashboardVO vo = service.getDashboard();
 
         assertEquals(0.0, vo.getSystemOverview().getArchiveRate());
-        assertEquals(100.0, vo.getSystemOverview().getAvgQcScore());
+        assertNull(vo.getSystemOverview().getAvgQcScore());
         assertEquals(0.0, vo.getAiOverview().getRecent7dFailRate());
         assertNull(vo.getAiOverview().getAvgDurationMs());
         assertTrue(vo.getAiOverview().isMockEnabled());

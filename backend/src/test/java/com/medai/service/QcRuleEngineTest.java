@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -218,6 +219,20 @@ class QcRuleEngineTest {
             heavyIssues.add(buildIssue("QC_MISSING_ALLERGY_RECORD", "MEDIUM"));
         }
         assertEquals(0, QcEvaluateServiceImpl.calculateScore(heavyIssues), "扣分超过 100 时最低兜底为 0 分");
+    }
+
+    /** 质控服务缺失或明细落库失败时，调用方必须收到失败，避免提交默认满分。 */
+    @Test
+    void missingOrFailedEvaluationCannotReturnFullScore() {
+        QcEvaluateService fallback = new com.medai.service.impl.NoopQcEvaluateServiceImpl();
+        assertThrows(IllegalStateException.class, () -> fallback.evaluateAndSave(null, null, null, null));
+        QcIssueMapper mapper = mock(QcIssueMapper.class);
+        org.mockito.Mockito.doThrow(new IllegalStateException()).when(mapper).delete(ArgumentMatchers.any());
+        QcEvaluateServiceImpl service = new QcEvaluateServiceImpl(engine, mapper, mock(AnalysisReportMapper.class));
+        AnalysisReport report = new AnalysisReport();
+        report.setId(3001L);
+        assertThrows(IllegalStateException.class, () -> service.evaluateAndSave(
+                buildPatient("无"), new MedicalRecordVersion(), report, buildPayload("头痛", "LOW")));
     }
 
     /** 集成逻辑验证：QcEvaluateServiceImpl 合并规则项与 AI 项、过敏类去重、TextMatchUtil 定位与落库。 */

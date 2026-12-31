@@ -1,7 +1,6 @@
 <template>
   <div class="patient-manage-page">
-    <!-- 顶部搜索与操作卡片 -->
-    <div class="page-card">
+    <div class="page-card list-surface">
       <div class="page-header-bar" style="margin-bottom: 0">
         <el-form inline class="search-form" @submit.prevent>
           <el-form-item label="关键字">
@@ -16,33 +15,28 @@
             />
           </el-form-item>
           <el-form-item>
-            <el-button type="primary" plain :loading="loading" @click="handleSearch">查询</el-button>
-            <el-button :disabled="loading" @click="handleReset">重置</el-button>
+            <el-button text type="primary" :loading="loading" @click="handleSearch">查询</el-button>
+            <el-button text :disabled="loading" @click="handleReset">重置</el-button>
           </el-form-item>
         </el-form>
         <el-button type="primary" @click="openCreateDialog">
           <el-icon style="margin-right: 4px"><Plus /></el-icon>新建患者
         </el-button>
       </div>
-    </div>
 
-    <!-- 患者列表卡片 -->
-    <div class="page-card">
-      <el-table v-loading="loading" :data="tableData" border stripe style="width: 100%">
+      <el-table v-loading="loading" :data="tableData" style="width: 100%">
         <el-table-column prop="patientNo" label="患者编号" width="150" show-overflow-tooltip />
-        <el-table-column prop="name" label="姓名" width="110">
+        <el-table-column prop="name" label="姓名" width="90" show-overflow-tooltip>
           <template #default="{ row }">
             <strong>{{ row.name }}</strong>
           </template>
         </el-table-column>
-        <el-table-column label="性别" width="85" align="center">
+        <el-table-column label="性别" width="58" align="center">
           <template #default="{ row }">
-            <el-tag :type="genderTagType(row.gender)" effect="plain" size="small">
-              {{ genderLabel(row.gender) }}
-            </el-tag>
+            {{ genderLabel(row.gender) }}
           </template>
         </el-table-column>
-        <el-table-column label="年龄" width="80" align="center">
+        <el-table-column label="年龄" width="58" align="center">
           <template #default="{ row }">
             {{ row.age != null ? row.age + ' 岁' : '-' }}
           </template>
@@ -53,13 +47,13 @@
         <el-table-column label="身份证号（脱敏）" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">{{ row.idCard || '-' }}</template>
         </el-table-column>
-        <el-table-column label="过敏史" min-width="190" show-overflow-tooltip>
+        <el-table-column label="过敏史" min-width="145" show-overflow-tooltip>
           <template #default="{ row }">
             <span v-if="hasAllergyRisk(row.allergyHistory)" class="allergy-danger">{{ row.allergyHistory }}</span>
-            <span v-else class="text-muted">{{ row.allergyHistory || '无明确过敏史' }}</span>
+            <span v-else class="text-muted">{{ row.allergyHistory || '未记录' }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="authStore.isAdmin" label="归属医生" min-width="155" show-overflow-tooltip>
+        <el-table-column v-if="authStore.isAdmin" label="归属医生" min-width="143" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="owner-cell">
               <span>{{ row.creatorName || (row.creatorId != null ? `ID: ${row.creatorId}` : '-') }}</span>
@@ -82,31 +76,23 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="病历数" width="85" align="center">
+        <el-table-column label="病历数" width="66" align="center">
           <template #default="{ row }">{{ row.recordCount || 0 }} 份</template>
         </el-table-column>
-        <el-table-column label="操作" :width="authStore.isAdmin ? 290 : 225" fixed="right">
+        <el-table-column label="操作" width="142" fixed="right" align="left">
           <template #default="{ row }">
-            <el-button link type="primary" size="small" @click="openHistoryDrawer(row)">历史病历</el-button>
-            <el-button link type="primary" size="small" @click="openEditDialog(row)">编辑</el-button>
-            <el-button
-              v-if="authStore.isAdmin && isNonDoctorOwner(row)"
-              link
-              type="warning"
-              size="small"
-              @click="openAssignOwnerDialog(row)"
-            >
-              纠正归属
-            </el-button>
-            <el-button
-              link
-              type="danger"
-              size="small"
-              :loading="deletingId === row.id"
-              @click="handleDelete(row)"
-            >
-              删除
-            </el-button>
+            <RowActions :label="'更多患者操作 · ' + row.name">
+              <el-button link @click="openHistoryDrawer(row)">历史病历</el-button>
+              <el-button link @click="openEditDialog(row)">编辑</el-button>
+              <template #more>
+                <el-dropdown-item v-if="authStore.isAdmin && isNonDoctorOwner(row)" @click="openAssignOwnerDialog(row)">
+                  纠正归属
+                </el-dropdown-item>
+                <el-dropdown-item class="delete-action" :disabled="deletingId === row.id" @click="handleDelete(row)">
+                  删除
+                </el-dropdown-item>
+              </template>
+            </RowActions>
           </template>
         </el-table-column>
         <template #empty>
@@ -243,13 +229,10 @@
           <span v-if="currentPatient.phone"> · {{ currentPatient.phone }}</span>
         </div>
         <div class="summary-allergy">
-          <el-tag
-            :type="hasAllergyRisk(currentPatient.allergyHistory) ? 'danger' : 'success'"
-            effect="light"
-            size="small"
-          >
-            过敏史：{{ currentPatient.allergyHistory || '无明确过敏史' }}
+          <el-tag v-if="hasAllergyRisk(currentPatient.allergyHistory)" type="danger" size="small">
+            过敏史：{{ currentPatient.allergyHistory }}
           </el-tag>
+          <span v-else>过敏史：{{ currentPatient.allergyHistory || '未记录' }}</span>
         </div>
       </div>
 
@@ -265,11 +248,11 @@
             </div>
             <div class="record-card-meta">
               {{ item.visitDate || '-' }} · {{ item.department || '-' }} · {{ visitTypeLabel(item.visitType) }} ·
-              <el-tag size="small" effect="plain" type="primary">v{{ item.currentVersionNo || 1 }}</el-tag>
+              <span>{{ item.currentVersionNo ? 'v' + item.currentVersionNo : '—' }}</span>
               <span v-if="item.recordNo" class="record-no-text">（{{ item.recordNo }}）</span>
             </div>
             <div class="record-card-actions">
-              <el-button size="small" @click="goEditRecord(item.id)">编辑</el-button>
+              <el-button text size="small" @click="goEditRecord(item.id)">编辑</el-button>
               <el-button type="primary" size="small" @click="goRecordAnalysis(item)">
                 {{ item.latestReportId ? '查看分析' : '发起分析' }}
               </el-button>
@@ -308,7 +291,7 @@
             style="margin-bottom: 12px"
             title="本操作仅纠正该在用患者及原归属名下同归属在用病历的主管医生，保留历史版本作者、报告复核人与问答归属，并同事务记录审计日志。"
           />
-          <el-descriptions :column="2" border size="small" style="margin-bottom: 12px">
+          <el-descriptions :column="2" size="small" style="margin-bottom: 12px">
             <el-descriptions-item label="患者">
               {{ assignSummary.patientName }}（{{ assignSummary.patientNo }}）
             </el-descriptions-item>
@@ -417,6 +400,7 @@
 </template>
 
 <script setup>
+import RowActions from '../components/RowActions.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -622,12 +606,6 @@ function genderLabel(gender) {
   return '未知'
 }
 
-function genderTagType(gender) {
-  if (gender === 'MALE') return 'primary'
-  if (gender === 'FEMALE') return 'danger'
-  return 'info'
-}
-
 function visitTypeLabel(type) {
   if (type === 'INPATIENT') return '住院'
   if (type === 'EMERGENCY') return '急诊'
@@ -637,7 +615,7 @@ function visitTypeLabel(type) {
 function hasAllergyRisk(text) {
   if (!text) return false
   const trimmed = String(text).trim()
-  return trimmed !== '' && trimmed !== '无明确过敏史' && !trimmed.startsWith('无明确')
+  return !['', '无', '无过敏史', '否认', '否认过敏史', '不详', '未知', '未提及', '未记录'].includes(trimmed) && !trimmed.startsWith('无明确')
 }
 
 /** 加载患者分页列表 */
@@ -962,7 +940,7 @@ async function handleAssignOwnerSubmit() {
 async function handleDelete(row) {
   try {
     await ElMessageBox.confirm(
-      `确定要删除患者「${row.name}（${row.patientNo}）」吗？此操作不可恢复。`,
+      `确定要删除患者「${row.name}（${row.patientNo}）」吗？如需恢复，请联系管理员在回收站处理。`,
       '删除患者确认',
       { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' }
     )
@@ -1028,13 +1006,8 @@ onMounted(loadData)
 </script>
 
 <style scoped>
-.search-form :deep(.el-form-item) {
-  margin-bottom: 0;
-  margin-right: 10px;
-}
-
 .allergy-danger {
-  color: #cf1322;
+  color: #b83b3b;
   font-weight: 500;
 }
 
@@ -1043,7 +1016,7 @@ onMounted(loadData)
 }
 
 .masked-tip {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: #8c9bad;
   line-height: 1.4;
   margin-top: 4px;
@@ -1064,7 +1037,7 @@ onMounted(loadData)
 
 .assign-empty-hint {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: #d97706;
   line-height: 1.4;
 }
@@ -1083,7 +1056,6 @@ onMounted(loadData)
 
 .patient-summary-box {
   background: #f8fafc;
-  border: 1px solid #e8ecf2;
   border-radius: 8px;
   padding: 12px 14px;
   margin-bottom: 14px;
@@ -1096,18 +1068,18 @@ onMounted(loadData)
 }
 
 .summary-name {
-  font-size: 16px;
+  font-size: var(--font-md);
   font-weight: 600;
   color: #1f2d3d;
 }
 
 .summary-no {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: #5c6b7f;
 }
 
 .summary-meta {
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: #5c6b7f;
   margin: 6px 0 8px;
 }
@@ -1117,16 +1089,11 @@ onMounted(loadData)
 }
 
 .history-record-card {
-  border: 1px solid #e8ecf2;
-  border-radius: 8px;
-  padding: 12px 14px;
-  margin-bottom: 12px;
-  background: #ffffff;
-  transition: box-shadow 0.2s ease;
+  padding: 16px 0;
 }
 
-.history-record-card:hover {
-  box-shadow: 0 2px 10px rgba(22, 119, 255, 0.08);
+.history-record-card + .history-record-card {
+  border-top: 1px solid var(--border-soft);
 }
 
 .record-card-head {
@@ -1139,7 +1106,7 @@ onMounted(loadData)
 .record-title {
   font-weight: 600;
   color: #1f2d3d;
-  font-size: 14px;
+  font-size: var(--font-base);
   flex: 1;
   word-break: break-word;
 }
@@ -1152,7 +1119,7 @@ onMounted(loadData)
 
 .record-card-meta {
   margin-top: 8px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: #5c6b7f;
   display: flex;
   align-items: center;

@@ -1,40 +1,13 @@
 <template>
   <div class="prompt-manage-page">
-    <!-- 页面顶部说明卡片 -->
-    <div class="page-card intro-card">
-      <div class="intro-left">
+    <div class="page-card list-surface">
+      <div class="page-header-bar">
         <h2 class="page-title">Prompt 提示词模板管理</h2>
-        <p class="intro-desc">
-          此处维护 DeepSeek 智能病历分析所用的 System Prompt 模板。标记为「默认模板」且状态为「启用」的模板将在医生发起智能分析与多轮问答时自动加载。
-          提示词中请明确要求模型逐字摘录原文片段（evidenceQuote），以便系统完成精准溯源高亮。
-        </p>
+        <el-button :icon="Refresh" text title="刷新列表" aria-label="刷新列表" @click="loadList" />
       </div>
-      <el-button :icon="Refresh" circle title="刷新列表" @click="loadList" />
-    </div>
 
-    <!-- 当前生效模型与覆盖规则提示条 -->
-    <el-alert
-      v-if="modelConfig"
-      type="info"
-      :closable="false"
-      show-icon
-      class="model-config-alert"
-    >
-      <template #title>
-        当前生效模型：<strong>{{ modelConfig.modelName }}</strong>
-        （来源：{{ modelConfig.modelSourceLabel }} / {{ modelConfig.modelSource }}）
-        ｜ 运行模式：{{ modelConfig.mockEnabled ? 'Mock 演示' : 'DeepSeek 实时' }}
-        ｜ 环境变量 DEEPSEEK_MODEL：{{ modelConfig.envModel || '未配置' }}
-      </template>
-      <template #default>
-        <div class="model-rule-desc">{{ modelConfig.precedenceRule }}（分析与多轮问答已统一复用该规则）</div>
-      </template>
-    </el-alert>
-
-    <!-- 模板列表表格 -->
-    <div class="page-card">
-      <el-table v-loading="loading" :data="prompts" border stripe style="width: 100%;">
-        <el-table-column prop="id" label="ID" width="70" align="center" />
+      <el-table v-loading="loading" :data="prompts" style="width: 100%;">
+        <el-table-column prop="id" label="ID" width="60" />
         <el-table-column prop="templateCode" label="模板编码" min-width="170" show-overflow-tooltip>
           <template #default="{ row }">
             <code class="code-text">{{ row.templateCode }}</code>
@@ -43,34 +16,31 @@
         <el-table-column prop="name" label="模板名称" min-width="200" show-overflow-tooltip />
         <el-table-column prop="modelName" label="模型" width="150">
           <template #default="{ row }">
-            <el-tag size="small" type="primary" effect="plain">{{ row.modelName || 'deepseek-chat' }}</el-tag>
+            {{ row.modelName || '—' }}
           </template>
         </el-table-column>
         <el-table-column prop="temperature" label="温度" width="90" align="center">
           <template #default="{ row }">
-            {{ row.temperature != null ? Number(row.temperature).toFixed(2) : '0.20' }}
+            {{ row.temperature != null ? Number(row.temperature).toFixed(2) : '—' }}
           </template>
         </el-table-column>
         <el-table-column label="默认模板" width="110" align="center">
           <template #default="{ row }">
-            <el-tag v-if="row.isDefault === 1" type="warning" effect="dark" size="small">默认模板</el-tag>
+            <span v-if="row.isDefault === 1">默认</span>
             <span v-else class="muted-text">—</span>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="100" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
-              {{ row.status === 1 ? '启用' : '禁用' }}
-            </el-tag>
+            {{ row.status === 1 ? '启用' : '禁用' }}
           </template>
         </el-table-column>
         <el-table-column prop="updatedAt" label="更新时间" width="175" align="center" />
-        <el-table-column label="操作" width="220" fixed="right" align="center">
+        <el-table-column label="操作" width="175" fixed="right" align="right">
           <template #default="{ row }">
             <el-button link type="primary" size="small" @click="openEdit(row)">查看/编辑</el-button>
             <el-button
               link
-              type="warning"
               size="small"
               :disabled="row.isDefault === 1"
               :loading="settingDefaultId === row.id"
@@ -113,12 +83,11 @@
           <el-form-item label="采样温度 Temperature（0.0 ~ 1.0）" prop="temperature">
             <div class="temp-control">
               <el-input-number v-model="form.temperature" :min="0" :max="1" :step="0.05" :precision="2" />
-              <span class="temp-tip">医疗分析建议保持低温度（如 0.2）以减少幻觉</span>
             </div>
           </el-form-item>
           <el-form-item label="启用状态" prop="status">
             <div class="switch-wrap">
-              <el-switch v-model="form.status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="禁用" />
+              <el-switch v-model="form.status" :active-value="1" :inactive-value="0" aria-label="启用状态" />
             </div>
           </el-form-item>
         </div>
@@ -272,38 +241,29 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.intro-card {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
 .model-config-alert {
   margin-bottom: 16px;
 }
 
 .model-rule-desc {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--text-secondary);
 }
 
 .intro-desc {
   margin: 8px 0 0;
-  font-size: 13px;
+  font-size: var(--font-sm);
   line-height: 1.7;
   color: var(--text-secondary);
   max-width: 960px;
 }
 
 .code-text {
-  font-family: Consolas, Monaco, 'Courier New', monospace;
-  font-size: 12.5px;
-  color: #0958d9;
-  background: #f0f5ff;
-  padding: 2px 6px;
-  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+  color: #0b6d67;
+
 }
 
 .muted-text {
@@ -324,7 +284,7 @@ onMounted(() => {
 }
 
 .temp-tip {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--text-muted);
 }
 
@@ -335,8 +295,8 @@ onMounted(() => {
 }
 
 .prompt-textarea :deep(textarea) {
-  font-family: Consolas, Monaco, 'Courier New', monospace;
-  font-size: 13px;
+  font-family: var(--font-mono);
+  font-size: var(--font-sm);
   line-height: 1.65;
 }
 </style>

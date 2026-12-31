@@ -1,16 +1,5 @@
 <template>
   <div class="top-user-menu">
-    <!-- DeepSeek 运行模式徽标（获取失败静默降级不报错） -->
-    <el-tag
-      :type="modeState.mockEnabled ? 'warning' : 'success'"
-      effect="light"
-      round
-      size="small"
-      class="mode-tag no-print"
-    >
-      {{ modeState.mockEnabled ? 'Mock 演示' : 'DeepSeek 实时' }}
-    </el-tag>
-
     <el-dropdown trigger="click" @command="handleUserCommand">
       <span class="user-dropdown-trigger">
         <el-avatar
@@ -21,10 +10,7 @@
           {{ avatarText }}
         </el-avatar>
         <span class="user-name">{{ displayName }}</span>
-        <span v-if="authStore.userInfo?.department" class="user-dept">
-          {{ authStore.userInfo.department }}
-        </span>
-        <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+        <el-icon class="user-chevron"><ArrowDown /></el-icon>
       </span>
       <template #dropdown>
         <el-dropdown-menu>
@@ -147,35 +133,21 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import request from '../utils/request'
 import { getMe, updatePassword, updateProfile } from '../api/auth'
 import { useAuthStore } from '../stores/auth'
 
 defineProps({
   accentColor: {
     type: String,
-    default: '#1677ff'
+    default: '#0f2c33'
   }
 })
 
 const router = useRouter()
 const authStore = useAuthStore()
-
-// 顶栏运行模式徽标（请求 /health/mode 时关闭全局弹窗，失败静默降级不报错）
-const modeState = reactive({ mockEnabled: false })
-onMounted(async () => {
-  try {
-    const data = await request.get('/health/mode', { silentError: true })
-    if (data && typeof data.mockEnabled === 'boolean') {
-      modeState.mockEnabled = data.mockEnabled
-    }
-  } catch (e) {
-    // 获取失败降级静默处理
-  }
-})
 
 const displayName = computed(() => authStore.userInfo?.realName || authStore.userInfo?.username || '未登录')
 const avatarText = computed(() => (displayName.value ? displayName.value.slice(0, 1) : '医'))
@@ -358,31 +330,37 @@ function handleUserCommand(command) {
 .user-dropdown-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
+  padding: 4px 8px 4px 4px;
+  border-radius: 999px;
   cursor: pointer;
-  color: #1f2d3d;
-  outline: none;
+  color: var(--text-main, #10242d);
+  outline-color: var(--border-focus);
+  transition: background-color 0.15s ease;
+}
+
+.user-dropdown-trigger:hover {
+  background-color: #f2f6f6;
 }
 
 .user-avatar {
-  background-color: #1677ff;
-  font-size: 13px;
+  background-color: #0f2c33;
+  font-size: var(--font-xs);
+  font-weight: 600;
 }
 
 .user-name {
-  font-size: 14px;
+  font-size: var(--font-base);
+  font-weight: 500;
 }
 
-.user-dept {
-  font-size: 12px;
-  color: #8c9bad;
-  background: #f4f6f9;
-  border-radius: 4px;
-  padding: 1px 6px;
+.user-chevron {
+  color: #82979d;
+  font-size: var(--font-sm);
 }
 
 .phone-tip {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: #8c9bad;
   line-height: 1.5;
   margin-top: 4px;
@@ -396,12 +374,12 @@ function handleUserCommand(command) {
 .user-meta-name {
   font-weight: 600;
   color: #1f2d3d;
-  font-size: 14px;
+  font-size: var(--font-base);
 }
 
 .user-meta-dept {
   color: #8c9bad;
-  font-size: 12px;
+  font-size: var(--font-xs);
   margin-top: 2px;
 }
 </style>

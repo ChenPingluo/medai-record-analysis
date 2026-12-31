@@ -111,8 +111,7 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
 
         overview.setArchiveRate(calcPercent(overview.getReviewedRecords(), overview.getTotalRecords()));
         Double globalAvgScore = adminDashboardMapper.selectGlobalAvgQcScore();
-        // 全院无有效质控报告时与 StatsServiceImpl 保持一致默认 100.0
-        overview.setAvgQcScore(globalAvgScore != null ? roundOneDecimal(globalAvgScore) : 100.0);
+        overview.setAvgQcScore(globalAvgScore != null ? roundOneDecimal(globalAvgScore) : null);
         return overview;
     }
 

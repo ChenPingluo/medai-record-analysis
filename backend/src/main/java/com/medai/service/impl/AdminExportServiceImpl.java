@@ -167,7 +167,7 @@ public class AdminExportServiceImpl implements AdminExportService {
         rowIdx = writeOverviewRow(sheet, rowIdx, "病历与归档", "待复核病历数", sys.getPendingReviewRecords(), "PENDING_REVIEW", textStyle, centerStyle);
         rowIdx = writeOverviewRow(sheet, rowIdx, "病历与归档", "已归档病历数", sys.getReviewedRecords(), "REVIEWED", textStyle, centerStyle);
         rowIdx = writeOverviewRow(sheet, rowIdx, "病历与归档", "全院病历归档率(%)", sys.getArchiveRate(), "已归档/在用病历数", textStyle, centerStyle);
-        rowIdx = writeOverviewRow(sheet, rowIdx, "病历与归档", "全院平均质控分", sys.getAvgQcScore(), "仅有效报告，空样本默认100.0", textStyle, centerStyle);
+        rowIdx = writeOverviewRow(sheet, rowIdx, "病历与归档", "全院平均质控分", sys.getAvgQcScore(), "当前有效报告，排除未验证的演示分数，空样本留空", textStyle, centerStyle);
         rowIdx = writeOverviewRow(sheet, rowIdx, "回收站", "已删除患者数", sys.getDeletedPatients(), "deleted = 1", textStyle, centerStyle);
         rowIdx = writeOverviewRow(sheet, rowIdx, "回收站", "已删除病历数", sys.getDeletedRecords(), "deleted = 1", textStyle, centerStyle);
         rowIdx = writeOverviewRow(sheet, rowIdx, "AI运行状态", "AI运行模式", ai.isMockEnabled() ? "Mock 演示" : "DeepSeek 实时", "deepseek.mock-enabled", textStyle, centerStyle);
@@ -178,7 +178,7 @@ public class AdminExportServiceImpl implements AdminExportService {
         rowIdx = writeOverviewRow(sheet, rowIdx, "AI运行状态", "近7日REAL报告数", ai.getRealAnalysisCount(), "source = REAL", textStyle, centerStyle);
         rowIdx = writeOverviewRow(sheet, rowIdx, "AI运行状态", "近7日MOCK报告数", ai.getMockAnalysisCount(), "source = MOCK", textStyle, centerStyle);
         rowIdx = writeOverviewRow(sheet, rowIdx, "AI运行状态", "近7日平均耗时(ms)",
-                ai.getAvgDurationMs() != null ? ai.getAvgDurationMs() : "-", "无样本时显示-", textStyle, centerStyle);
+                ai.getAvgDurationMs() != null ? ai.getAvgDurationMs() : "-", "排除未验证的演示耗时，无样本时显示-", textStyle, centerStyle);
         rowIdx = writeOverviewRow(sheet, rowIdx, "AI运行状态", "累计AI问答消息数", ai.getTotalChatMessages(), "user与assistant各计一条", textStyle, centerStyle);
         rowIdx = writeOverviewRow(sheet, rowIdx, "AI运行状态", "近7日AI问答消息数", ai.getRecent7dChatMessages(), "北京时间近7日", textStyle, centerStyle);
         rowIdx = writeOverviewRow(sheet, rowIdx, "日志审计", "近7日操作日志数", ai.getRecent7dLogCount(), "sys_operation_log", textStyle, centerStyle);

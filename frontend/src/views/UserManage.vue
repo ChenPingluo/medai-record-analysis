@@ -1,12 +1,8 @@
 <template>
   <div class="user-manage-page">
-    <!-- 筛选栏与新增按钮卡片 -->
-    <div class="page-card">
+    <div class="page-card list-surface">
       <div class="page-header-bar">
-        <div>
-          <h3 class="page-title">医生与系统账号管理</h3>
-          <p class="page-desc">管理系统登录账号、角色权限、启停状态及医生数据交接（仅管理员可见）</p>
-        </div>
+        <h3 class="page-title">医生与系统账号管理</h3>
         <el-button type="primary" @click="openCreateDialog">
           <el-icon><Plus /></el-icon>
           <span>新增用户</span>
@@ -55,15 +51,12 @@
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="handleSearch">查询</el-button>
-          <el-button @click="handleReset">重置</el-button>
+          <el-button text type="primary" @click="handleSearch">查询</el-button>
+          <el-button text @click="handleReset">重置</el-button>
         </el-form-item>
       </el-form>
-    </div>
 
-    <!-- 用户列表表格与分页卡片 -->
-    <div class="page-card">
-      <el-table v-loading="loading" :data="userList" border stripe style="width: 100%">
+      <el-table v-loading="loading" :data="userList" style="width: 100%">
         <el-table-column prop="username" label="账号" min-width="120" show-overflow-tooltip />
         <el-table-column prop="realName" label="姓名" min-width="100" show-overflow-tooltip />
         <el-table-column prop="department" label="科室" min-width="120" show-overflow-tooltip>
@@ -77,22 +70,14 @@
         </el-table-column>
         <el-table-column prop="role" label="角色" width="110" align="center">
           <template #default="{ row }">
-            <el-tag
-              :type="row.role === 'ADMIN' ? undefined : 'primary'"
-              :style="row.role === 'ADMIN' ? adminTagStyle : undefined"
-              effect="light"
-            >
-              {{ row.role === 'ADMIN' ? 'ADMIN' : 'DOCTOR' }}
-            </el-tag>
+            {{ row.role === 'ADMIN' ? '管理员' : row.role === 'DOCTOR' ? '医生' : '—' }}
           </template>
         </el-table-column>
         <el-table-column label="状态" width="100" align="center">
           <template #default="{ row }">
             <el-switch
               :model-value="row.status === 1"
-              active-text="启用"
-              inactive-text="禁用"
-              inline-prompt
+              :aria-label="row.status === 1 ? '启用状态' : '禁用状态'"
               @change="(val) => handleStatusChange(row, val)"
             />
           </template>
@@ -100,21 +85,15 @@
         <el-table-column prop="createdAt" label="创建时间" min-width="168" show-overflow-tooltip>
           <template #default="{ row }">{{ row.createdAt || '-' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="240" fixed="right" align="center">
+        <el-table-column label="操作" width="142" fixed="right" align="left">
           <template #default="{ row }">
-            <el-button link type="primary" size="small" @click="openEditDialog(row)">编辑</el-button>
-            <el-button
-              v-if="row.role === 'DOCTOR'"
-              link
-              type="success"
-              size="small"
-              @click="openTransferDialog(row)"
-            >
-              数据交接
-            </el-button>
-            <el-button link type="warning" size="small" @click="handleResetPassword(row)">
-              重置密码
-            </el-button>
+            <RowActions :label="'更多账号操作 · ' + row.username">
+              <el-button link @click="openEditDialog(row)">编辑</el-button>
+              <el-button v-if="row.role === 'DOCTOR'" link @click="openTransferDialog(row)">数据交接</el-button>
+              <template #more>
+                <el-dropdown-item @click="handleResetPassword(row)">重置密码</el-dropdown-item>
+              </template>
+            </RowActions>
           </template>
         </el-table-column>
       </el-table>
@@ -200,15 +179,13 @@
     >
       <div v-loading="transferLoading" class="transfer-dialog-body">
         <template v-if="transferSummary">
-          <el-descriptions :column="2" border size="small" class="transfer-summary-desc">
+          <el-descriptions :column="2" size="small" class="transfer-summary-desc">
             <el-descriptions-item label="源医生">
               {{ transferSummary.realName || transferSummary.username }}
               <span class="muted-inline">（{{ transferSummary.username }}）</span>
             </el-descriptions-item>
             <el-descriptions-item label="账号状态">
-              <el-tag :type="transferSummary.status === 1 ? 'success' : 'info'" size="small">
-                {{ transferSummary.status === 1 ? '启用' : '禁用' }}
-              </el-tag>
+              {{ transferSummary.status === 1 ? '启用' : '禁用' }}
             </el-descriptions-item>
             <el-descriptions-item label="所属科室" :span="2">
               {{ transferSummary.department || '未填写' }}
@@ -358,6 +335,7 @@
 </template>
 
 <script setup>
+import RowActions from '../components/RowActions.vue'
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -389,12 +367,6 @@ const departmentOptions = [
 ]
 
 const transferReasonOptions = ['离职', '调岗', '停用', '其他']
-
-const adminTagStyle = {
-  backgroundColor: '#f3e8ff',
-  color: '#7c3aed',
-  borderColor: '#d8b4fe'
-}
 
 // 查询条件与列表状态
 const query = reactive({
@@ -958,13 +930,8 @@ onMounted(() => {
 <style scoped>
 .page-desc {
   margin: 6px 0 0;
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: var(--text-muted);
-}
-
-.filter-form {
-  margin-top: 8px;
-  margin-bottom: -18px;
 }
 
 .pagination-bar {
@@ -983,7 +950,7 @@ onMounted(() => {
 
 .muted-inline {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--font-xs);
 }
 
 .count-strong {
@@ -1000,13 +967,13 @@ onMounted(() => {
 }
 
 .form-hint {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--text-muted);
   margin-top: 4px;
 }
 
 .transfer-note {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--text-muted);
   line-height: 1.6;
   margin-top: 4px;

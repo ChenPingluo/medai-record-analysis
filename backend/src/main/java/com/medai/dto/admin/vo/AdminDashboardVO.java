@@ -42,7 +42,7 @@ public class AdminDashboardVO {
         private long reviewedRecords;
         private long pendingReviewRecords;
         private double archiveRate;
-        private double avgQcScore;
+        private Double avgQcScore;
         private long deletedPatients;
         private long deletedRecords;
     }

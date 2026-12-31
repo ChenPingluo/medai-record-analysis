@@ -1,7 +1,6 @@
 <template>
   <div class="log-manage-page">
-    <!-- 筛选栏卡片 -->
-    <div class="page-card">
+    <div class="page-card list-surface">
       <div class="page-header-bar">
         <div>
           <h3 class="page-title">操作与异常日志审计</h3>
@@ -17,7 +16,7 @@
             <el-icon><Download /></el-icon>
             <span>导出 Excel</span>
           </el-button>
-          <el-button @click="loadLogs">
+          <el-button text @click="loadLogs">
             <el-icon><Refresh /></el-icon>
             <span>刷新</span>
           </el-button>
@@ -73,25 +72,20 @@
             start-placeholder="开始时间"
             end-placeholder="结束时间"
             value-format="YYYY-MM-DD HH:mm:ss"
-            style="width: 360px"
+            style="width: 340px"
           />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="handleSearch">查询</el-button>
-          <el-button @click="handleReset">重置</el-button>
+          <el-button text type="primary" @click="handleSearch">查询</el-button>
+          <el-button text @click="handleReset">重置</el-button>
         </el-form-item>
       </el-form>
-    </div>
 
-    <!-- 日志列表与分页 -->
-    <div class="page-card">
-      <el-table v-loading="loading" :data="logList" border stripe style="width: 100%">
+      <el-table v-loading="loading" :data="logList" style="width: 100%">
         <el-table-column label="RequestId" min-width="215">
           <template #default="{ row }">
             <div class="request-id-cell">
-              <el-tag size="small" type="info" effect="plain" class="mono-tag">
-                {{ row.requestId }}
-              </el-tag>
+              <span class="mono-text">{{ row.requestId }}</span>
               <el-button
                 link
                 type="primary"
@@ -111,24 +105,23 @@
         <el-table-column prop="action" label="操作" min-width="135" show-overflow-tooltip />
         <el-table-column label="请求方法与路径" min-width="240" show-overflow-tooltip>
           <template #default="{ row }">
-            <span class="method-badge">{{ row.httpMethod }}</span>
+            <span class="method-text">{{ row.httpMethod }}</span>
             <span class="mono-text">{{ row.requestUri }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="96" align="center">
+        <el-table-column label="状态" width="76" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'SUCCESS' ? 'success' : 'danger'" effect="light">
-              {{ row.status }}
-            </el-tag>
+            <el-tag v-if="row.status === 'FAIL'" type="danger" size="small">失败</el-tag>
+            <span v-else>{{ row.status === 'SUCCESS' ? '成功' : row.status }}</span>
           </template>
         </el-table-column>
         <el-table-column label="耗时" width="100" align="right">
-          <template #default="{ row }">{{ row.costMs ?? 0 }} ms</template>
+          <template #default="{ row }">{{ row.costMs != null ? row.costMs + ' ms' : '—' }}</template>
         </el-table-column>
         <el-table-column prop="createdAt" label="记录时间" width="168" show-overflow-tooltip>
           <template #default="{ row }">{{ row.createdAt || '-' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="86" fixed="right" align="center">
+        <el-table-column label="操作" width="70" fixed="right" align="right">
           <template #default="{ row }">
             <el-button link type="primary" size="small" @click="openDetail(row)">详情</el-button>
           </template>
@@ -151,7 +144,7 @@
 
     <!-- 日志详情弹窗 -->
     <el-dialog v-model="detailVisible" title="日志审计详情" width="760px">
-      <el-descriptions v-if="currentLog" :column="2" border>
+      <el-descriptions v-if="currentLog" :column="2">
         <el-descriptions-item label="日志 ID">{{ currentLog.id }}</el-descriptions-item>
         <el-descriptions-item label="操作人">{{ currentLog.username || '-' }}</el-descriptions-item>
         <el-descriptions-item label="RequestId" :span="2">
@@ -165,16 +158,15 @@
         <el-descriptions-item label="功能模块">{{ currentLog.module }}</el-descriptions-item>
         <el-descriptions-item label="操作描述">{{ currentLog.action }}</el-descriptions-item>
         <el-descriptions-item label="请求方法与 URI" :span="2">
-          <span class="method-badge">{{ currentLog.httpMethod }}</span>
+          <span class="method-text">{{ currentLog.httpMethod }}</span>
           <span class="mono-text">{{ currentLog.requestUri }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="客户端 IP">{{ currentLog.requestIp || '-' }}</el-descriptions-item>
         <el-descriptions-item label="执行状态">
-          <el-tag :type="currentLog.status === 'SUCCESS' ? 'success' : 'danger'" size="small">
-            {{ currentLog.status }}
-          </el-tag>
+          <el-tag v-if="currentLog.status === 'FAIL'" type="danger" size="small">失败</el-tag>
+            <span v-else>{{ currentLog.status === 'SUCCESS' ? '成功' : currentLog.status }}</span>
         </el-descriptions-item>
-        <el-descriptions-item label="接口耗时">{{ currentLog.costMs ?? 0 }} ms</el-descriptions-item>
+        <el-descriptions-item label="接口耗时">{{ currentLog.costMs != null ? currentLog.costMs + ' ms' : '—' }}</el-descriptions-item>
         <el-descriptions-item label="记录时间">{{ currentLog.createdAt }}</el-descriptions-item>
         <el-descriptions-item label="异常 / 失败详情" :span="2">
           <pre
@@ -365,7 +357,7 @@ onMounted(() => {
 <style scoped>
 .page-desc {
   margin: 6px 0 0;
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: var(--text-muted);
 }
 
@@ -376,13 +368,8 @@ onMounted(() => {
 }
 
 .export-hint {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--text-muted);
-}
-
-.filter-form {
-  margin-top: 8px;
-  margin-bottom: -18px;
 }
 
 .request-id-cell {
@@ -391,26 +378,18 @@ onMounted(() => {
   gap: 4px;
 }
 
-.mono-tag {
-  font-family: Consolas, Monaco, 'Courier New', monospace;
-  font-size: 12px;
-}
-
 .mono-text {
-  font-family: Consolas, Monaco, 'Courier New', monospace;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
   color: #334155;
 }
 
-.method-badge {
+.method-text {
   display: inline-block;
-  font-family: Consolas, Monaco, 'Courier New', monospace;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
   font-weight: 600;
-  color: #1677ff;
-  background: #e6f4ff;
-  border-radius: 4px;
-  padding: 1px 6px;
+  color: #0d827a;
   margin-right: 6px;
 }
 
@@ -421,8 +400,8 @@ onMounted(() => {
 .error-msg-pre {
   margin: 0;
   padding: 8px 10px;
-  font-family: Consolas, Monaco, 'Courier New', monospace;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
   line-height: 1.6;
   color: #5c6b7f;
   background: #f8fafc;
@@ -434,9 +413,9 @@ onMounted(() => {
 }
 
 .error-msg-pre.has-error {
-  color: #cf1322;
+  color: #b83b3b;
   background: #fff1f0;
-  border: 1px solid #ffa39e;
+  border: none;
 }
 
 .pagination-bar {

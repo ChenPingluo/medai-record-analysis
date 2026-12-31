@@ -1,50 +1,17 @@
 <template>
   <div class="recycle-bin-page">
-    <!-- 顶部合规说明与数量汇总卡片 -->
-    <div class="page-card header-card">
+    <div class="page-card list-surface">
       <div class="page-header-bar">
-        <div>
-          <h3 class="page-title">数据回收站</h3>
-          <p class="page-desc">
-            统一管理已逻辑删除的病历与患者档案，支持安全校验恢复与关联冲突确认
-          </p>
-        </div>
-
-        <div class="summary-badges">
-          <div class="summary-chip">
-            <span class="chip-label">已删除病历</span>
-            <el-badge :value="recordTotal" :max="999" type="danger" class="inline-badge" />
-          </div>
-          <div class="summary-chip">
-            <span class="chip-label">已删除患者</span>
-            <el-badge :value="patientTotal" :max="999" type="warning" class="inline-badge" />
-          </div>
-        </div>
+        <h3 class="page-title">数据回收站</h3>
       </div>
 
-      <el-alert
-        type="info"
-        show-icon
-        :closable="false"
-        title="医疗数据合规保留策略：为保护数据库外键完整性与临床操作审计链，回收站仅支持逻辑恢复，不支持物理硬删除。"
-      />
-    </div>
-
-    <!-- 双 Tab 页签列表卡片 -->
-    <div class="page-card">
       <el-tabs v-model="activeTab" class="recycle-tabs" @tab-change="handleTabChange">
         <!-- Tab 1：已删除病历 -->
         <el-tab-pane name="records">
           <template #label>
             <span class="tab-label">
               <span>已删除病历</span>
-              <el-badge
-                :value="recordTotal"
-                :max="999"
-                :hidden="recordTotal <= 0"
-                type="danger"
-                class="inline-badge"
-              />
+              <span>{{ recordTotal }}</span>
             </span>
           </template>
 
@@ -63,8 +30,8 @@
               <el-button type="primary" class="btn-indigo" @click="handleRecordSearch">
                 查询
               </el-button>
-              <el-button @click="handleRecordReset">重置</el-button>
-              <el-button :loading="recordLoading" @click="refreshAll">
+              <el-button text @click="handleRecordReset">重置</el-button>
+              <el-button :loading="recordLoading" text @click="refreshAll">
                 <el-icon><Refresh /></el-icon>
                 <span>刷新</span>
               </el-button>
@@ -74,8 +41,6 @@
           <el-table
             v-loading="recordLoading"
             :data="recordList"
-            border
-            stripe
             style="width: 100%"
             empty-text="回收站暂无已删除病历"
           >
@@ -154,13 +119,7 @@
           <template #label>
             <span class="tab-label">
               <span>已删除患者</span>
-              <el-badge
-                :value="patientTotal"
-                :max="999"
-                :hidden="patientTotal <= 0"
-                type="warning"
-                class="inline-badge"
-              />
+              <span>{{ patientTotal }}</span>
             </span>
           </template>
 
@@ -179,8 +138,8 @@
               <el-button type="primary" class="btn-indigo" @click="handlePatientSearch">
                 查询
               </el-button>
-              <el-button @click="handlePatientReset">重置</el-button>
-              <el-button :loading="patientLoading" @click="refreshAll">
+              <el-button text @click="handlePatientReset">重置</el-button>
+              <el-button :loading="patientLoading" text @click="refreshAll">
                 <el-icon><Refresh /></el-icon>
                 <span>刷新</span>
               </el-button>
@@ -190,8 +149,6 @@
           <el-table
             v-loading="patientLoading"
             :data="patientList"
-            border
-            stripe
             style="width: 100%"
             empty-text="回收站暂无已删除患者"
           >
@@ -216,15 +173,7 @@
             </el-table-column>
             <el-table-column label="名下已删病历数" width="132" align="center">
               <template #default="{ row }">
-                <el-tag
-                  v-if="Number(row.deletedRecordCount || 0) > 0"
-                  type="warning"
-                  size="small"
-                  effect="light"
-                >
-                  {{ row.deletedRecordCount }} 份
-                </el-tag>
-                <span v-else class="text-muted">0</span>
+                {{ row.deletedRecordCount ?? '—' }}
               </template>
             </el-table-column>
             <el-table-column prop="deletedAt" label="删除时间" width="168" show-overflow-tooltip>
@@ -822,59 +771,20 @@ async function executeRecordRestore(
   width: 100%;
 }
 
-.header-card {
-  margin-bottom: 16px;
+.recycle-tabs {
+  margin-top: 12px;
 }
 
 .page-desc {
   margin: 6px 0 0;
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: var(--text-muted);
 }
 
-.summary-badges {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.summary-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  font-size: 13px;
-}
-
-.chip-label {
-  color: #475569;
-  font-weight: 500;
-}
-
-.tab-label {
+ .tab-label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-/* 将 el-badge 设为行内静态显示，防止在 el-tabs 标签内被裁剪 */
-:deep(.inline-badge) {
-  display: inline-flex;
-  align-items: center;
-}
-
-:deep(.inline-badge .el-badge__content) {
-  position: static;
-  transform: none;
-}
-
-.filter-form {
-  margin-top: 6px;
-  margin-bottom: -6px;
 }
 
 .patient-cell {
@@ -885,8 +795,8 @@ async function executeRecordRestore(
 }
 
 .mono-text {
-  font-family: Consolas, Monaco, 'Courier New', monospace;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
   color: #334155;
 }
 
@@ -895,16 +805,16 @@ async function executeRecordRestore(
 }
 
 .btn-indigo {
-  --el-button-bg-color: var(--admin-accent, #4f46e5);
-  --el-button-border-color: var(--admin-accent, #4f46e5);
-  --el-button-hover-bg-color: #6366f1;
-  --el-button-hover-border-color: #6366f1;
+  --el-button-bg-color: #0f2c33;
+  --el-button-border-color: transparent;
+  --el-button-hover-bg-color: #17434d;
+  --el-button-hover-border-color: transparent;
   --el-button-active-bg-color: #4338ca;
-  --el-button-active-border-color: #4338ca;
+  --el-button-active-border-color: transparent;
 }
 
 .link-indigo {
-  color: var(--admin-accent, #4f46e5);
+  color: #0d827a;
 }
 
 .pagination-bar {
@@ -914,7 +824,7 @@ async function executeRecordRestore(
 }
 
 .assign-empty-hint {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--text-muted);
   margin-top: 6px;
 }

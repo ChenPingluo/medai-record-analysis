@@ -1,7 +1,6 @@
 <template>
   <div class="record-manage-page">
-    <!-- 顶部筛选卡片 -->
-    <div class="page-card">
+    <div class="page-card list-surface">
       <div class="filter-bar">
         <div class="filter-left">
           <el-input
@@ -34,8 +33,8 @@
             <el-option label="中危 (MEDIUM)" value="MEDIUM" />
             <el-option label="高危 (HIGH)" value="HIGH" />
           </el-select>
-          <el-button type="primary" plain :loading="loading" @click="handleSearch">查询</el-button>
-          <el-button :disabled="loading" @click="handleReset">重置</el-button>
+          <el-button text type="primary" :loading="loading" @click="handleSearch">查询</el-button>
+          <el-button text :disabled="loading" @click="handleReset">重置</el-button>
         </div>
         <el-button type="primary" @click="router.push('/records/edit')">
           <el-icon style="margin-right: 4px"><Plus /></el-icon>新建病历
@@ -44,16 +43,11 @@
 
       <!-- 患者 ID 过滤提示（来自路由 ?patientId=xxx） -->
       <div v-if="patientIdFilter" class="patient-filter-banner">
-        <el-tag type="primary" effect="light" closable @close="clearPatientFilter">
-          已按指定患者筛选（患者ID：{{ patientIdFilter }}）
-        </el-tag>
+        已按指定患者筛选（患者ID：{{ patientIdFilter }}）
         <el-button link type="primary" size="small" @click="clearPatientFilter">清除筛选</el-button>
       </div>
-    </div>
 
-    <!-- 病历表格卡片 -->
-    <div class="page-card">
-      <el-table v-loading="loading" :data="tableData" border stripe style="width: 100%">
+      <el-table v-loading="loading" :data="tableData" style="width: 100%">
         <el-table-column prop="recordNo" label="病历编号" width="150" show-overflow-tooltip />
         <el-table-column prop="title" label="病历标题" min-width="190" show-overflow-tooltip />
         <el-table-column label="患者" width="135">
@@ -66,69 +60,50 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column prop="department" label="科室" width="115" show-overflow-tooltip />
-        <el-table-column label="就诊类型" width="90" align="center">
+        <el-table-column prop="department" label="科室" width="104" show-overflow-tooltip />
+        <el-table-column label="类型" width="66" align="center">
           <template #default="{ row }">{{ visitTypeLabel(row.visitType) }}</template>
         </el-table-column>
         <el-table-column prop="visitDate" label="就诊日期" width="110" align="center" />
-        <el-table-column label="当前版本" width="90" align="center">
+        <el-table-column label="版本" width="64" align="center">
           <template #default="{ row }">
-            <el-tag size="small" effect="plain" type="primary">v{{ row.currentVersionNo || 1 }}</el-tag>
+            <span>{{ row.currentVersionNo ? 'v' + row.currentVersionNo : '—' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="最新风险" width="90" align="center">
+        <el-table-column label="风险" width="68" align="center">
           <template #default="{ row }">
             <risk-tag :level="row.latestRiskLevel" />
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="100" align="center">
+        <el-table-column label="状态" width="76" align="center">
           <template #default="{ row }">
             <status-tag :status="row.status" />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="320" fixed="right">
+        <el-table-column label="操作" width="168" fixed="right" align="left">
           <template #default="{ row }">
-            <div class="action-cell">
-              <!-- DRAFT / FAILED：发起分析 -->
-              <template v-if="row.status === 'DRAFT' || row.status === 'FAILED'">
-                <el-button
-                  type="primary"
-                  size="small"
-                  :loading="isRowAnalyzing(row.id)"
-                  @click="handleAnalyze(row, false)"
-                >
-                  发起分析
-                </el-button>
-              </template>
-              <!-- PENDING_REVIEW：查看分析 + 去复核 -->
-              <template v-else-if="row.status === 'PENDING_REVIEW'">
-                <el-button type="primary" size="small" @click="goAnalysisPage(row)">查看分析</el-button>
-                <el-button type="warning" size="small" plain @click="goReview(row)">去复核</el-button>
-              </template>
-              <!-- REVIEWED：查看报告 -->
-              <template v-else-if="row.status === 'REVIEWED'">
-                <el-button type="primary" size="small" @click="goAnalysisPage(row)">查看报告</el-button>
-              </template>
-              <!-- ANALYZING：展示分析中状态 -->
-              <template v-else-if="row.status === 'ANALYZING'">
-                <el-button type="primary" size="small" loading disabled>分析中</el-button>
-              </template>
-              <template v-else>
-                <el-button type="primary" size="small" @click="goAnalysisPage(row)">查看详情</el-button>
-              </template>
-
-              <el-button link type="primary" size="small" @click="router.push('/records/edit/' + row.id)">编辑</el-button>
-              <el-button link type="primary" size="small" @click="openVersionDrawer(row)">历史版本</el-button>
+            <RowActions :label="'更多病历操作 · ' + row.recordNo">
               <el-button
+                v-if="row.status === 'DRAFT' || row.status === 'FAILED'"
                 link
-                type="danger"
-                size="small"
-                :loading="deletingId === row.id"
-                @click="handleDelete(row)"
-              >
-                删除
+                :loading="isRowAnalyzing(row.id)"
+                @click="handleAnalyze(row, false)"
+              >发起分析</el-button>
+              <template v-else-if="row.status === 'PENDING_REVIEW'">
+                <el-button link @click="goReview(row)">去复核</el-button>
+                <el-button link @click="goAnalysisPage(row)">查看分析</el-button>
+              </template>
+              <el-button v-else-if="row.status === 'ANALYZING'" link loading disabled>分析中</el-button>
+              <el-button v-else link @click="goAnalysisPage(row)">
+                {{ row.status === 'REVIEWED' ? '查看报告' : '查看详情' }}
               </el-button>
-            </div>
+              <el-button v-if="row.status !== 'PENDING_REVIEW'" link @click="router.push('/records/edit/' + row.id)">编辑</el-button>
+              <template #more>
+                <el-dropdown-item v-if="row.status === 'PENDING_REVIEW'" @click="router.push('/records/edit/' + row.id)">编辑</el-dropdown-item>
+                <el-dropdown-item @click="openVersionDrawer(row)">历史版本</el-dropdown-item>
+                <el-dropdown-item divided class="delete-action" :disabled="deletingId === row.id" @click="handleDelete(row)">删除</el-dropdown-item>
+              </template>
+            </RowActions>
           </template>
         </el-table-column>
         <template #empty>
@@ -173,18 +148,8 @@
                 <div class="version-card-head">
                   <div>
                     <strong>v{{ item.versionNo }}</strong>
-                    <el-tag
-                      v-if="isCurrentVersion(item)"
-                      type="success"
-                      size="small"
-                      effect="light"
-                      style="margin-left: 8px"
-                    >
-                      当前版本
-                    </el-tag>
-                    <el-tag v-if="index === 0 && !isCurrentVersion(item)" size="small" type="info" effect="plain" style="margin-left: 8px">
-                      最新创建
-                    </el-tag>
+                    <span v-if="isCurrentVersion(item)"> · 当前版本</span>
+                    <span v-else-if="index === 0"> · 最新创建</span>
                   </div>
                   <span class="version-source">{{ sourceLabel(item.sourceType) }}</span>
                 </div>
@@ -220,12 +185,14 @@
 </template>
 
 <script setup>
+import RowActions from '../components/RowActions.vue'
 import { reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import RiskTag from '../components/RiskTag.vue'
 import StatusTag from '../components/StatusTag.vue'
 import { deleteRecord, listRecordVersions, pageRecords, triggerAnalysis } from '../api/record'
+import { isRepeatAnalysisConflict } from '../utils/analysisConflict'
 
 const route = useRoute()
 const router = useRouter()
@@ -237,6 +204,8 @@ const tableData = ref([])
 const total = ref(0)
 const deletingId = ref(null)
 const analyzingMap = reactive({})
+let listRequest = 0
+let versionRequest = 0
 
 const query = reactive({
   pageNum: 1,
@@ -289,6 +258,7 @@ function isRowAnalyzing(id) {
 
 /** 加载病历列表 */
 async function loadRecords() {
+  const request = ++listRequest
   loading.value = true
   try {
     const params = {
@@ -302,14 +272,18 @@ async function loadRecords() {
     if (patientIdFilter.value) params.patientId = patientIdFilter.value
 
     const data = await pageRecords(params)
+    if (request !== listRequest) return
     tableData.value = (data && data.list) || []
     total.value = (data && data.total) || 0
   } catch (err) {
+    if (request !== listRequest) return
+    tableData.value = []
+    total.value = 0
     if (err.code !== 401) {
       ElMessage.error(err.message || '加载病历列表失败')
     }
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
@@ -324,8 +298,12 @@ function handleReset() {
   query.status = ''
   query.riskLevel = ''
   query.pageNum = 1
-  if (route.query.patientId) {
-    clearPatientFilter()
+  if (['patientId', 'status', 'riskLevel'].some(key => key in route.query)) {
+    const next = { ...route.query }
+    delete next.patientId
+    delete next.status
+    delete next.riskLevel
+    router.replace({ path: route.path, query: next })
   } else {
     loadRecords()
   }
@@ -354,11 +332,17 @@ function clearPatientFilter() {
   }
 }
 
-/** 监听路由 patientId 变化，支持外部看板/患者页跳转自动过滤 */
+/** 工作台和患者页带入的筛选条件须同时作用于表单和首次查询。 */
 watch(
-  () => route.query.patientId,
-  (val) => {
-    patientIdFilter.value = val ? Number(val) : null
+  [() => route.query.patientId, () => route.query.status, () => route.query.riskLevel],
+  ([patientId, status, riskLevel], previous) => {
+    patientIdFilter.value = patientId ? Number(patientId) : null
+    if (!previous.length || status !== previous[1]) {
+      query.status = ['DRAFT', 'ANALYZING', 'PENDING_REVIEW', 'REVIEWED', 'FAILED'].includes(status) ? status : ''
+    }
+    if (!previous.length || riskLevel !== previous[2]) {
+      query.riskLevel = ['HIGH', 'MEDIUM', 'LOW'].includes(riskLevel) ? riskLevel : ''
+    }
     query.pageNum = 1
     loadRecords()
   },
@@ -383,7 +367,7 @@ async function handleAnalyze(row, confirmed) {
       router.push('/records/' + row.id + '/analysis')
     }
   } catch (err) {
-    if (!confirmed && err.code === 409) {
+    if (!confirmed && isRepeatAnalysisConflict(err)) {
       // 先释放 loading，让用户确认期间界面可交互（确认重试时重新置 loading）
       delete analyzingMap[row.id]
       try {
@@ -427,7 +411,7 @@ function goReview(row) {
 async function handleDelete(row) {
   try {
     await ElMessageBox.confirm(
-      `确定要删除病历「${row.title}（${row.recordNo}）」吗？`,
+      `确定要删除病历「${row.title}（${row.recordNo}）」吗？如需恢复，请联系管理员在回收站处理。`,
       '删除病历确认',
       { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' }
     )
@@ -453,6 +437,7 @@ async function handleDelete(row) {
 }
 
 async function openVersionDrawer(row) {
+  const request = ++versionRequest
   versionRecord.value = row
   versionDrawerVisible.value = true
   versionLoading.value = true
@@ -460,15 +445,16 @@ async function openVersionDrawer(row) {
   selectedVersion.value = null
   try {
     const list = await listRecordVersions(row.id)
+    if (request !== versionRequest) return
     versionList.value = list || []
     const current = versionList.value.find((v) => isCurrentVersion(v)) || versionList.value[0] || null
     selectedVersion.value = current
   } catch (err) {
-    if (err.code !== 401) {
+    if (request === versionRequest && err.code !== 401) {
       ElMessage.error(err.message || '加载历史版本失败')
     }
   } finally {
-    versionLoading.value = false
+    if (request === versionRequest) versionLoading.value = false
   }
 }
 
@@ -487,13 +473,6 @@ function goVersionReport(item) {
   flex-wrap: wrap;
 }
 
-.filter-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
 .patient-filter-banner {
   margin-top: 12px;
   display: flex;
@@ -502,24 +481,9 @@ function goVersionReport(item) {
 }
 
 .sub-text {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: #8c9bad;
   margin-top: 2px;
-}
-
-.action-cell {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-}
-
-.action-cell :deep(.el-button + .el-button) {
-  margin-left: 0;
-}
-
-.action-cell :deep(.el-button.is-link) {
-  padding: 4px 2px;
 }
 
 .pagination-bar {
@@ -533,7 +497,6 @@ function goVersionReport(item) {
 }
 
 .version-card {
-  border: 1px solid #e8ecf2;
   border-radius: 8px;
   padding: 10px 12px;
   cursor: pointer;
@@ -542,13 +505,12 @@ function goVersionReport(item) {
 }
 
 .version-card:hover {
-  border-color: #91caff;
+  background: #f6f8f8;
 }
 
 .version-card.active {
-  border-color: #1677ff;
-  background: #f0f7ff;
-  box-shadow: 0 0 0 1px rgba(22, 119, 255, 0.15);
+  background: #edf3f2;
+  box-shadow: none;
 }
 
 .version-card-head {
@@ -558,24 +520,24 @@ function goVersionReport(item) {
 }
 
 .version-source {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: #5c6b7f;
 }
 
 .version-note {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: #455366;
   margin: 6px 0 4px;
 }
 
 .version-time {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: #8c9bad;
 }
 
 .version-preview-panel {
   margin-top: 8px;
-  border-top: 1px dashed #d9e2ec;
+  border-top: 1px dashed var(--border-color);
   padding-top: 12px;
 }
 
@@ -583,7 +545,7 @@ function goVersionReport(item) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 600;
   color: #1f2d3d;
   margin-bottom: 8px;
@@ -591,7 +553,6 @@ function goVersionReport(item) {
 
 .raw-preview {
   background: #f8fafc;
-  border: 1px solid #e8ecf2;
   border-radius: 8px;
   padding: 12px;
   margin: 0;
@@ -599,8 +560,8 @@ function goVersionReport(item) {
   overflow-y: auto;
   white-space: pre-wrap;
   word-break: break-word;
-  font-family: 'Consolas', 'Courier New', monospace;
-  font-size: 12.5px;
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
   line-height: 1.65;
   color: #1f2d3d;
 }

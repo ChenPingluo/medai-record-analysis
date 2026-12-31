@@ -18,6 +18,9 @@ import java.util.List;
 @Mapper
 public interface AdminDashboardMapper {
 
+    /** 与 AnalysisReportMetrics 一致，手工预置的 MOCK 数值不参与均值。 */
+    String MEASURED_REPORT = "(ar.source <> 'MOCK' OR LENGTH(TRIM(ar.raw_ai_response)) > 0)";
+
     /**
      * 汇总系统用户各角色及启停状态人数。
      *
@@ -67,7 +70,7 @@ public interface AdminDashboardMapper {
             + " AND ar.status <> 'SUPERSEDED' "
             + "WHERE mr.deleted = 0 "
             + "  AND mr.status <> 'DRAFT' "
-            + "  AND ar.qc_summary_score IS NOT NULL")
+            + "  AND ar.qc_summary_score IS NOT NULL AND " + MEASURED_REPORT)
     Double selectGlobalAvgQcScore();
 
     /**
@@ -88,8 +91,8 @@ public interface AdminDashboardMapper {
     @Select("SELECT COUNT(*) AS recent7d_analyses, "
             + "COALESCE(SUM(CASE WHEN source = 'REAL' THEN 1 ELSE 0 END), 0) AS real_analysis_count, "
             + "COALESCE(SUM(CASE WHEN source = 'MOCK' THEN 1 ELSE 0 END), 0) AS mock_analysis_count, "
-            + "ROUND(AVG(duration_ms), 0) AS avg_duration_ms "
-            + "FROM analysis_report "
+            + "ROUND(AVG(CASE WHEN " + MEASURED_REPORT + " THEN duration_ms END), 0) AS avg_duration_ms "
+            + "FROM analysis_report ar "
             + "WHERE created_at >= #{startTime} AND created_at < #{endTime}")
     RecentAnalysisStatsRow selectRecentAnalysisStats(@Param("startTime") LocalDateTime startTime,
                                                      @Param("endTime") LocalDateTime endTime);
@@ -132,7 +135,7 @@ public interface AdminDashboardMapper {
             + "COALESCE(SUM(CASE WHEN mr.status = 'PENDING_REVIEW' THEN 1 ELSE 0 END), 0) AS pending_review_count, "
             + "COALESCE(SUM(CASE WHEN mr.status = 'REVIEWED' THEN 1 ELSE 0 END), 0) AS reviewed_count, "
             + "COALESCE(SUM(CASE WHEN ar.id IS NOT NULL AND ar.risk_level = 'HIGH' THEN 1 ELSE 0 END), 0) AS high_risk_count, "
-            + "ROUND(AVG(CASE WHEN ar.id IS NOT NULL THEN ar.qc_summary_score ELSE NULL END), 1) AS avg_qc_score "
+            + "ROUND(AVG(CASE WHEN " + MEASURED_REPORT + " THEN ar.qc_summary_score ELSE NULL END), 1) AS avg_qc_score "
             + "FROM medical_record mr "
             + "LEFT JOIN analysis_report ar "
             + "  ON mr.status <> 'DRAFT' "
@@ -242,7 +245,7 @@ public interface AdminDashboardMapper {
     @Select("SELECT mr.doctor_id, "
             + "COUNT(*) AS record_count, "
             + "COALESCE(SUM(CASE WHEN mr.status = 'REVIEWED' THEN 1 ELSE 0 END), 0) AS reviewed_count, "
-            + "ROUND(AVG(CASE WHEN ar.id IS NOT NULL THEN ar.qc_summary_score ELSE NULL END), 1) AS avg_qc_score "
+            + "ROUND(AVG(CASE WHEN " + MEASURED_REPORT + " THEN ar.qc_summary_score ELSE NULL END), 1) AS avg_qc_score "
             + "FROM medical_record mr "
             + "LEFT JOIN analysis_report ar "
             + "  ON mr.status <> 'DRAFT' "

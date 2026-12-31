@@ -399,14 +399,14 @@ public class ReviewServiceImpl implements ReviewService {
             vo.setRecordTitle(rec != null ? rec.getTitle() : null);
             vo.setVersionId(r.getVersionId());
             Integer versionNo = versionNoMap.get(r.getVersionId());
-            vo.setVersionNo(versionNo != null ? versionNo : (rec != null ? rec.getCurrentVersionNo() : null));
+            vo.setVersionNo(versionNo);
             vo.setPatientName(rec != null ? patientNameMap.getOrDefault(rec.getPatientId(), "未知患者") : "未知患者");
             vo.setSource(r.getSource());
             vo.setRiskLevel(r.getRiskLevel());
-            vo.setQcSummaryScore(r.getQcSummaryScore());
+            vo.setQcSummaryScore(AnalysisReportMetrics.score(r));
             vo.setStatus(r.getStatus());
             vo.setReviewable(isReportReviewable(r, rec));
-            vo.setDurationMs(r.getDurationMs());
+            vo.setDurationMs(AnalysisReportMetrics.duration(r));
             vo.setReviewedByName(r.getReviewedBy() != null ? reviewerNameMap.get(r.getReviewedBy()) : null);
             vo.setCreatedAt(r.getCreatedAt());
             voList.add(vo);
@@ -529,11 +529,16 @@ public class ReviewServiceImpl implements ReviewService {
         appendMetaRow(sb, "分析来源", "MOCK".equals(report.getSource()) ? "Mock 演示 (MOCK)" : "DeepSeek 实时 (REAL)");
         appendMetaRow(sb, "分析模型", report.getModelName());
         appendMetaRow(sb, "风险等级", riskLabel(report.getRiskLevel()));
-        appendMetaRow(sb, "质控评分", (report.getQcSummaryScore() != null ? report.getQcSummaryScore() : 100) + " / 100 分");
+        Integer score = AnalysisReportMetrics.score(report);
+        if (score != null) {
+            appendMetaRow(sb, "质控评分", score + " / 100 分");
+        }
         appendMetaRow(sb, "报告状态", reportStatusLabel(report.getStatus()));
         appendMetaRow(sb, "生成时间", formatTime(report.getCreatedAt()));
-        int durationMs = report.getDurationMs() != null ? report.getDurationMs() : 0;
-        appendMetaRow(sb, "分析耗时", String.format("%.2f 秒（%d ms）", durationMs / 1000.0, durationMs));
+        Integer durationMs = AnalysisReportMetrics.duration(report);
+        if (durationMs != null) {
+            appendMetaRow(sb, "分析耗时", String.format("%.2f 秒（%d ms）", durationMs / 1000.0, durationMs));
+        }
 
         // 一、综合风险与摘要
         sb.append("\n## 一、综合风险判定与病情摘要\n\n");

@@ -1,171 +1,128 @@
 <template>
   <div class="report-history-root" :class="{ 'is-print-ready': !!printData }">
     <!-- 屏幕展示部分（进入专项打印时隐藏） -->
-    <div class="report-history-screen">
-      <!-- 筛选条卡片 -->
-      <div class="filter-card">
-        <el-form :inline="true" :model="queryForm" class="filter-form" @submit.prevent>
-          <el-form-item label="关键字">
-            <el-input
-              v-model="queryForm.keyword"
-              placeholder="病历编号 / 病历标题"
-              clearable
-              style="width: 210px"
-              @keyup.enter="handleSearch"
-              @clear="handleSearch"
-            />
-          </el-form-item>
-          <el-form-item label="风险等级">
-            <el-select
-              v-model="queryForm.riskLevel"
-              placeholder="全部风险"
-              clearable
-              style="width: 140px"
-              @change="handleSearch"
-            >
-              <el-option label="高风险 (HIGH)" value="HIGH" />
-              <el-option label="中风险 (MEDIUM)" value="MEDIUM" />
-              <el-option label="低风险 (LOW)" value="LOW" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="报告状态">
-            <el-select
-              v-model="queryForm.status"
-              placeholder="全部状态"
-              clearable
-              style="width: 150px"
-              @change="handleSearch"
-            >
-              <el-option label="待复核（仅当前有效）" value="PENDING_REVIEW" />
-              <el-option label="已归档" value="REVIEWED" />
-              <el-option label="已替代" value="SUPERSEDED" />
-            </el-select>
-          </el-form-item>
-          <el-form-item>
-            <el-button type="primary" :loading="loading" @click="handleSearch">查询</el-button>
-            <el-button @click="handleReset">重置</el-button>
-          </el-form-item>
-        </el-form>
+    <div class="report-history-screen page-card list-surface">
+      <div class="table-header">
+        <div class="table-title">历史分析报告台账</div>
+        <div class="table-tip">医生仅可查看名下病历。重新分析或修订后，未归档的旧报告将标为“已替代”，已归档报告永久保留。</div>
       </div>
-
-      <!-- 历史报告台账表 -->
-      <div class="table-card">
-        <div class="table-header">
-          <div class="table-title">历史分析报告台账</div>
-          <div class="table-tip">提示：非管理员仅展示本人名下病历的分析报告；重新分析或修订病历正文后，未归档的旧报告将自动标记为“已替代”（已归档报告永久保留）。</div>
-        </div>
-
-        <el-table :data="reportList" v-loading="loading" style="width: 100%" border stripe>
-          <el-table-column prop="recordNo" label="病历号" min-width="142" show-overflow-tooltip />
-          <el-table-column prop="recordTitle" label="病历标题" min-width="190" show-overflow-tooltip />
-          <el-table-column prop="patientName" label="患者姓名" width="95" show-overflow-tooltip />
-          <el-table-column label="版本" width="76" align="center">
-            <template #default="{ row }">
-              <el-tag
-                size="small"
-                :type="row.status === 'SUPERSEDED' ? 'info' : 'primary'"
-                effect="plain"
-              >
-                v{{ row.versionNo ?? 1 }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="来源" width="112" align="center">
-            <template #default="{ row }">
-              <el-tag v-if="row.source === 'MOCK'" size="small" class="mock-source-tag">Mock 演示</el-tag>
-              <el-tag v-else size="small" type="success">DeepSeek 实时</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="风险等级" width="92" align="center">
-            <template #default="{ row }">
-              <risk-tag :level="row.riskLevel" />
-            </template>
-          </el-table-column>
-          <el-table-column label="质控分" width="82" align="center">
-            <template #default="{ row }">
-              <span class="score-text" :class="scoreClass(row.qcSummaryScore)">
-                {{ row.qcSummaryScore ?? '-' }}
-              </span>
-            </template>
-          </el-table-column>
-          <el-table-column label="报告状态" width="96" align="center">
-            <template #default="{ row }">
-              <status-tag :status="row.status" />
-            </template>
-          </el-table-column>
-          <el-table-column label="复核医生" width="98" align="center">
-            <template #default="{ row }">
-              {{ row.reviewedByName || '-' }}
-            </template>
-          </el-table-column>
-          <el-table-column label="耗时" width="82" align="center">
-            <template #default="{ row }">
-              {{ formatDuration(row.durationMs) }}
-            </template>
-          </el-table-column>
-          <el-table-column prop="createdAt" label="生成时间" width="162" show-overflow-tooltip>
-            <template #default="{ row }">
-              {{ formatTime(row.createdAt) }}
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="330" fixed="right" align="center">
-            <template #default="{ row }">
-              <div class="op-btns">
-                <el-button link type="primary" size="small" @click="goDetail(row)">查看详情</el-button>
-                <el-button
-                  v-if="row.reviewable"
-                  link
-                  type="warning"
-                  size="small"
-                  class="bold-link"
-                  @click="goReview(row)"
-                >
-                  进入复核
-                </el-button>
-                <el-button
-                  v-else-if="row.status === 'REVIEWED'"
-                  link
-                  type="success"
-                  size="small"
-                  @click="goReview(row)"
-                >
-                  查看复核
-                </el-button>
-                <el-button
-                  link
-                  type="primary"
-                  size="small"
-                  :loading="exportingId === row.reportId"
-                  @click="downloadMarkdown(row)"
-                >
-                  导出 Markdown
-                </el-button>
-                <el-button
-                  link
-                  type="info"
-                  size="small"
-                  :loading="printingId === row.reportId"
-                  @click="printPdf(row)"
-                >
-                  打印 PDF
-                </el-button>
-              </div>
-            </template>
-          </el-table-column>
-        </el-table>
-
-        <div class="pagination-bar">
-          <el-pagination
-            v-model:current-page="pagination.pageNum"
-            v-model:page-size="pagination.pageSize"
-            :total="pagination.total"
-            :page-sizes="[10, 20, 50, 100]"
-            layout="total, sizes, prev, pager, next, jumper"
-            background
-            @size-change="handleSizeChange"
-            @current-change="handlePageChange"
+      <el-form :inline="true" :model="queryForm" class="filter-form" @submit.prevent>
+        <el-form-item label="关键字">
+          <el-input
+            v-model="queryForm.keyword"
+            placeholder="病历编号 / 病历标题"
+            clearable
+            style="width: 210px"
+            @keyup.enter="handleSearch"
+            @clear="handleSearch"
           />
-        </div>
+        </el-form-item>
+        <el-form-item label="风险等级">
+          <el-select
+            v-model="queryForm.riskLevel"
+            placeholder="全部风险"
+            clearable
+            style="width: 140px"
+            @change="handleSearch"
+          >
+            <el-option label="高风险 (HIGH)" value="HIGH" />
+            <el-option label="中风险 (MEDIUM)" value="MEDIUM" />
+            <el-option label="低风险 (LOW)" value="LOW" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="报告状态">
+          <el-select
+            v-model="queryForm.status"
+            placeholder="全部状态"
+            clearable
+            style="width: 150px"
+            @change="handleSearch"
+          >
+            <el-option label="待复核（仅当前有效）" value="PENDING_REVIEW" />
+            <el-option label="已归档" value="REVIEWED" />
+            <el-option label="已替代" value="SUPERSEDED" />
+          </el-select>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :loading="loading" @click="handleSearch">查询</el-button>
+          <el-button text @click="handleReset">重置</el-button>
+        </el-form-item>
+      </el-form>
+
+      <el-table :empty-text="loadFailed ? '报告加载失败，请重新查询' : '暂无报告'" :data="reportList" v-loading="loading" style="width: 100%">
+        <el-table-column prop="recordNo" label="病历号" width="144" show-overflow-tooltip />
+        <el-table-column prop="recordTitle" label="病历标题" min-width="180" show-overflow-tooltip />
+        <el-table-column prop="patientName" label="患者" width="80" show-overflow-tooltip />
+        <el-table-column label="版本" width="56" align="center">
+          <template #default="{ row }">
+            <span :class="row.status === 'SUPERSEDED' ? 'ver-muted' : 'ver-current'">
+              {{ row.versionNo != null ? 'v' + row.versionNo : '—' }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="来源" width="56" align="center">
+          <template #default="{ row }">
+            <span class="source-plain">{{ sourceLabel(row.source) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="风险" width="66" align="center">
+          <template #default="{ row }">
+            <risk-tag :level="row.riskLevel" />
+          </template>
+        </el-table-column>
+        <el-table-column v-if="reportList.some(r => Number.isFinite(r.qcSummaryScore))" label="质控分" width="72" align="center">
+          <template #default="{ row }">
+            <span class="score-text">
+              {{ row.qcSummaryScore ?? '—' }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="76" align="center">
+          <template #default="{ row }">
+            <status-tag :status="row.status" />
+          </template>
+        </el-table-column>
+        <el-table-column label="复核医生" width="82" align="center">
+          <template #default="{ row }">
+            {{ row.reviewedByName || '-' }}
+          </template>
+        </el-table-column>
+        <el-table-column v-if="reportList.some(r => Number.isFinite(r.durationMs))" label="耗时" width="85" align="center">
+          <template #default="{ row }">
+            {{ formatDuration(row.durationMs) }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="createdAt" label="生成时间" width="172" show-overflow-tooltip>
+          <template #default="{ row }">
+            {{ formatTime(row.createdAt) }}
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="142" fixed="right" align="left">
+          <template #default="{ row }">
+            <RowActions :label="'更多报告操作 · ' + row.recordNo">
+              <el-button v-if="row.reviewable" link @click="goReview(row)">复核</el-button>
+              <el-button link @click="goDetail(row)">详情</el-button>
+              <el-button v-if="!row.reviewable && row.status === 'REVIEWED'" link @click="goReview(row)">查看复核</el-button>
+              <template #more>
+                <el-dropdown-item :disabled="exportingId === row.reportId" @click="downloadMarkdown(row)">导出 MD</el-dropdown-item>
+                <el-dropdown-item :disabled="printingId === row.reportId" @click="printPdf(row)">打印 PDF</el-dropdown-item>
+              </template>
+            </RowActions>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div class="pagination-bar">
+        <el-pagination
+          v-model:current-page="pagination.pageNum"
+          v-model:page-size="pagination.pageSize"
+          :total="pagination.total"
+          :page-sizes="[10, 20, 50, 100]"
+          layout="total, sizes, prev, pager, next, jumper"
+          background
+          @size-change="handleSizeChange"
+          @current-change="handlePageChange"
+        />
       </div>
     </div>
 
@@ -196,9 +153,9 @@
           </tr>
           <tr>
             <th>病历版本</th>
-            <td>v{{ printData.versionNo }}</td>
+            <td>{{ printData.versionNo }}</td>
             <th>风险等级 / 质控分</th>
-            <td>{{ printData.riskLabel }} / {{ printData.qcSummaryScore }} 分</td>
+            <td>{{ printData.riskLabel }} / {{ printData.qcSummaryScore }}</td>
           </tr>
           <tr>
             <th>分析来源</th>
@@ -311,7 +268,7 @@
               <td>{{ q.handleLabel }}</td>
             </tr>
             <tr v-if="!printData.qcIssues.length">
-              <td colspan="5">本次分析未检出质控缺陷</td>
+              <td colspan="5">{{ printData.qcNotice || '本次分析未检出质控缺陷' }}</td>
             </tr>
           </tbody>
         </table>
@@ -337,6 +294,7 @@
 </template>
 
 <script setup>
+import RowActions from '../components/RowActions.vue'
 import { nextTick, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -352,6 +310,8 @@ import StatusTag from '../components/StatusTag.vue'
 const router = useRouter()
 const loading = ref(false)
 const reportList = ref([])
+const loadFailed = ref(false)
+let requestSeq = 0
 const exportingId = ref(null)
 const printingId = ref(null)
 const printData = ref(null)
@@ -373,6 +333,8 @@ onMounted(() => {
 })
 
 async function loadReports() {
+  const seq = ++requestSeq
+  loadFailed.value = false
   loading.value = true
   try {
     const params = {
@@ -386,14 +348,19 @@ async function loadReports() {
     if (queryForm.status) params.status = queryForm.status
 
     const data = await pageReports(params)
-    reportList.value = Array.isArray(data?.list) ? data.list : []
+    if (seq !== requestSeq) return
+    if (!Array.isArray(data?.list)) throw new Error('报告列表缺失')
+    reportList.value = data.list
     pagination.total = Number(data?.total ?? 0)
     pagination.pageNum = Number(data?.pageNum ?? pagination.pageNum)
     pagination.pageSize = Number(data?.pageSize ?? pagination.pageSize)
   } catch (e) {
-    // 全局拦截器已弹出错误提示
+    if (seq !== requestSeq) return
+    loadFailed.value = true
+    reportList.value = []
+    pagination.total = 0
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 }
 
@@ -459,14 +426,16 @@ async function printPdf(row) {
   printingId.value = row.reportId
   try {
     const detail = await getReportDetail(row.reportId)
-    let issues = Array.isArray(detail?.qcIssues) ? detail.qcIssues : []
+    let issues = Array.isArray(detail?.qcIssues) ? detail.qcIssues : null
+    let qcNotice = ''
     try {
       const list = await listQcIssues(row.reportId)
       if (Array.isArray(list)) issues = list
     } catch (e) {
-      // 使用报告详情中携带的 qcIssues 兜底
+      qcNotice = '质控列表加载失败'
     }
     printData.value = buildPrintData(detail || {}, issues)
+    printData.value.qcNotice = qcNotice || (issues ? '' : '暂无质控数据')
     await nextTick()
     // 确保浏览器完成打印样式布局后再唤起打印对话框
     setTimeout(() => {
@@ -481,16 +450,13 @@ async function printPdf(row) {
 
 // ==================== 格式化辅助方法 ====================
 
-function scoreClass(score) {
-  if (score === null || score === undefined) return ''
-  if (score >= 90) return 'score-good-text'
-  if (score >= 75) return 'score-warn-text'
-  return 'score-bad-text'
+function sourceLabel(source) {
+  return source === 'MOCK' ? '演示' : source === 'REAL' ? '实时' : '未知'
 }
 
 function formatDuration(ms) {
-  if (ms === null || ms === undefined) return '-'
-  return (Number(ms) / 1000).toFixed(2) + 's'
+  if (!Number.isFinite(ms)) return '—'
+  return ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(2) + ' s'
 }
 
 function formatTime(val) {
@@ -556,14 +522,14 @@ function buildPrintData(detail, issues) {
     reportId: detail.reportId,
     recordNo: detail.recordNo || '-',
     recordTitle: detail.recordTitle || '-',
-    versionNo: detail.versionNo ?? 1,
+    versionNo: detail.versionNo != null ? 'v' + detail.versionNo : '—',
     patientName: detail.patient?.name || '未知患者',
     patientGender: genderLabel(detail.patient?.gender),
     patientAge: detail.patient?.age != null ? detail.patient.age + ' 岁' : '-',
     allergyHistory: detail.patient?.allergyHistory || '未记录',
     riskLabel: riskLabel(detail.riskLevel),
-    qcSummaryScore: detail.qcSummaryScore ?? 100,
-    sourceLabel: detail.source === 'MOCK' ? 'Mock 演示 (MOCK)' : 'DeepSeek 实时 (REAL)',
+    qcSummaryScore: Number.isFinite(detail.qcSummaryScore) ? detail.qcSummaryScore + ' 分' : '暂无评分',
+    sourceLabel: sourceLabel(detail.source),
     statusLabel: statusLabel(detail.status),
     createdAt: formatTime(detail.createdAt),
     durationText: formatDuration(detail.durationMs),
@@ -613,25 +579,6 @@ function buildPrintData(detail, issues) {
   width: 100%;
 }
 
-.filter-card {
-  background: #ffffff;
-  border-radius: 10px;
-  box-shadow: 0 2px 8px rgba(15, 31, 56, 0.06);
-  padding: 18px 20px 2px;
-  margin-bottom: 16px;
-}
-
-.filter-form .el-form-item {
-  margin-bottom: 16px;
-}
-
-.table-card {
-  background: #ffffff;
-  border-radius: 10px;
-  box-shadow: 0 2px 8px rgba(15, 31, 56, 0.06);
-  padding: 16px 20px 20px;
-}
-
 .table-header {
   display: flex;
   align-items: center;
@@ -642,58 +589,43 @@ function buildPrintData(detail, issues) {
 }
 
 .table-title {
-  font-size: 16px;
+  font-size: var(--font-md);
   font-weight: 600;
   color: #1f2d3d;
 }
 
 .table-tip {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: #8c9bad;
-}
-
-.mock-source-tag {
-  color: #722ed1;
-  background-color: #f9f0ff;
-  border-color: #d3adf7;
 }
 
 .score-text {
   font-weight: 700;
-  font-size: 14px;
-}
-
-.score-good-text {
-  color: #389e0d;
-}
-
-.score-warn-text {
-  color: #d46b08;
-}
-
-.score-bad-text {
-  color: #cf1322;
-}
-
-.op-btns {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: nowrap;
-}
-
-.op-btns .el-button + .el-button {
-  margin-left: 8px;
-}
-
-.bold-link {
-  font-weight: 600;
+  font-size: var(--font-base);
 }
 
 .pagination-bar {
   display: flex;
   justify-content: flex-end;
   margin-top: 16px;
+}
+
+.ver-current {
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+  color: var(--primary-color, #0d827a);
+  font-weight: 600;
+}
+
+.ver-muted {
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+  color: var(--text-muted, #82979d);
+}
+
+.source-plain {
+  font-size: var(--font-xs);
+  color: var(--text-secondary, #4d656d);
 }
 </style>
 
@@ -732,7 +664,7 @@ function buildPrintData(detail, issues) {
     width: 100% !important;
     color: #000000 !important;
     font-family: 'SimSun', 'Songti SC', 'PingFang SC', 'Microsoft YaHei', serif;
-    font-size: 12px;
+    font-size: var(--font-xs);
     line-height: 1.65;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
@@ -746,13 +678,13 @@ function buildPrintData(detail, issues) {
   }
 
   .print-report-area .print-header h1 {
-    font-size: 22px;
+    font-size: var(--font-lg);
     margin: 0 0 6px;
     letter-spacing: 2px;
   }
 
   .print-report-area .print-sub {
-    font-size: 12px;
+    font-size: var(--font-xs);
     color: #333;
   }
 
@@ -760,7 +692,7 @@ function buildPrintData(detail, issues) {
     width: 100%;
     border-collapse: collapse;
     margin-bottom: 10px;
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 
   .print-report-area .print-table th,
@@ -786,7 +718,7 @@ function buildPrintData(detail, issues) {
   }
 
   .print-report-area h3 {
-    font-size: 14px;
+    font-size: var(--font-base);
     margin: 10px 0 6px;
     border-left: 4px solid #333;
     padding-left: 8px;
@@ -794,7 +726,7 @@ function buildPrintData(detail, issues) {
   }
 
   .print-report-area h4 {
-    font-size: 12.5px;
+    font-size: var(--font-xs);
     margin: 8px 0 4px;
   }
 
@@ -817,7 +749,7 @@ function buildPrintData(detail, issues) {
   }
 
   .print-report-area .print-note {
-    font-size: 11px;
+    font-size: var(--font-xs);
     color: #444;
   }
 
@@ -825,7 +757,7 @@ function buildPrintData(detail, issues) {
     margin-top: 20px;
     padding-top: 8px;
     border-top: 1px solid #000;
-    font-size: 11.5px;
+    font-size: var(--font-xs);
     text-align: center;
     font-weight: 600;
   }

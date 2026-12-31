@@ -399,6 +399,29 @@ class VersionConsistencyServiceTest {
         assertNull(draftTodo.getLatestReportId());
     }
 
+    /** 无有效样本和手工演示分数不能充当均值，实际生成的零分和满分均参与计算。 */
+    @Test
+    @SuppressWarnings("unchecked")
+    void workbenchOnlyAveragesMeasuredScores() {
+        MedicalRecordMapper records = mock(MedicalRecordMapper.class);
+        AnalysisReportMapper reports = mock(AnalysisReportMapper.class);
+        StatsServiceImpl stats = new StatsServiceImpl(records, reports, mock(PatientInfoMapper.class));
+        when(records.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
+        assertNull(stats.getWorkbenchStats().getOverview().getAvgQcScore());
+
+        MedicalRecord record = buildRecord(1L, 2L, 101L, 1, 501L, "HIGH", "REVIEWED");
+        AnalysisReport report = buildReport(501L, 1L, 101L, "REVIEWED", "HIGH", 72);
+        report.setSource("MOCK");
+        when(records.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(record));
+        when(reports.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(report));
+        assertNull(stats.getWorkbenchStats().getOverview().getAvgQcScore());
+        report.setRawAiResponse("{}");
+        report.setQcSummaryScore(0);
+        assertEquals(0.0, stats.getWorkbenchStats().getOverview().getAvgQcScore());
+        report.setQcSummaryScore(100);
+        assertEquals(100.0, stats.getWorkbenchStats().getOverview().getAvgQcScore());
+    }
+
     // ---------- F02 / F04: 历史报告与已归档报告只读 ----------
     @Test
     void f02_f04_reviewAndQcHandleRejectHistoricalAndArchivedReports() {

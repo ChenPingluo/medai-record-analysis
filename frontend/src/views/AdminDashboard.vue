@@ -1,146 +1,49 @@
 <template>
   <div class="admin-dashboard" v-loading="loading">
-    <!-- 顶部简洁标题条 -->
-    <div class="dashboard-header">
-      <div class="header-left">
-        <h2 class="dashboard-title">管理总控台</h2>
-        <span class="dashboard-subtitle">全院人员、病历质控、AI 运行与审计治理总览</span>
-      </div>
-      <div class="header-right">
-        <span class="stat-period-badge">统计口径：北京时间近 7 日</span>
-      </div>
+    <div v-if="loadFailed" class="page-card" role="alert">
+      管理统计加载失败，请重新加载。
+      <el-button @click="loadDashboard">重新加载</el-button>
     </div>
+    <div v-show="!loadFailed && systemOverview.totalRecords != null">
+    <!-- 顶部开放式指标与快捷操作区（无外框，与工作台保持同一双卡视觉节奏） -->
+    <section class="overview-strip" aria-label="核心治理指标与快捷操作">
+      <div class="kpi-strip">
+        <button type="button" class="kpi-item" @click="go('/admin/users')">
+          <span class="kpi-label">系统用户与医生</span>
+          <span class="kpi-value">
+            {{ systemOverview.activeDoctors }}
+            <span class="kpi-value-denom">/ {{ systemOverview.totalDoctors }}</span>
+          </span>
+        </button>
 
-    <!-- 第 1 行：4 张核心管理 KPI 卡片（支持点击下钻） -->
-    <el-row :gutter="16" class="kpi-row">
-      <el-col :xs="24" :sm="12" :lg="6">
-        <div
-          class="kpi-card"
-          role="button"
-          tabindex="0"
-          @click="go('/admin/users')"
-          @keydown.enter="go('/admin/users')"
-        >
-          <div class="kpi-icon icon-indigo">
-            <el-icon :size="24"><UserFilled /></el-icon>
-          </div>
-          <div class="kpi-body">
-            <div class="kpi-label">系统用户与医生</div>
-            <div class="kpi-value text-indigo">
-              {{ systemOverview.activeDoctors }}
-              <span class="kpi-value-denom">/ {{ systemOverview.totalDoctors }}</span>
-            </div>
-            <div class="kpi-sub">
-              管理员 {{ systemOverview.adminCount }} 人 · 已禁用 {{ systemOverview.disabledUsers }} 人
-            </div>
-          </div>
-        </div>
-      </el-col>
+        <button type="button" class="kpi-item" @click="go('/records')">
+          <span class="kpi-label">全院病历归档率</span>
+          <span class="kpi-value accent-jade">
+            {{ systemOverview.totalRecords > 0 ? formatPercent(systemOverview.archiveRate) : '—' }}
+          </span>
+        </button>
 
-      <el-col :xs="24" :sm="12" :lg="6">
-        <div
-          class="kpi-card"
-          role="button"
-          tabindex="0"
-          @click="go('/records')"
-          @keydown.enter="go('/records')"
-        >
-          <div class="kpi-icon icon-teal">
-            <el-icon :size="24"><FolderChecked /></el-icon>
-          </div>
-          <div class="kpi-body">
-            <div class="kpi-label">全院病历归档率</div>
-            <div class="kpi-value text-teal">{{ formatPercent(systemOverview.archiveRate) }}%</div>
-            <div class="kpi-sub">
-              {{ systemOverview.reviewedRecords }} / {{ systemOverview.totalRecords }} 份 · 均分 {{ formatScore(systemOverview.avgQcScore) }}
-            </div>
-          </div>
-        </div>
-      </el-col>
+        <button type="button" class="kpi-item" @click="go('/admin/prompts')">
+          <span class="kpi-label">近 7 日生成分析报告</span>
+          <span class="kpi-value">{{ aiOverview.recent7dAnalyses }}</span>
+        </button>
 
-      <el-col :xs="24" :sm="12" :lg="6">
-        <div
-          class="kpi-card"
-          role="button"
-          tabindex="0"
-          @click="go('/admin/prompts')"
-          @keydown.enter="go('/admin/prompts')"
-        >
-          <div class="kpi-icon icon-blue">
-            <el-icon :size="24"><DataAnalysis /></el-icon>
-          </div>
-          <div class="kpi-body">
-            <div class="kpi-label">近 7 日生成分析报告</div>
-            <div class="kpi-value text-blue">
-              {{ aiOverview.recent7dAnalyses }}
-              <span class="kpi-value-meta">累计 {{ aiOverview.totalAnalyses }}</span>
-            </div>
-            <div class="kpi-sub">
-              REAL {{ aiOverview.realAnalysisCount }} / MOCK {{ aiOverview.mockAnalysisCount }} · {{ formatDuration(aiOverview.avgDurationMs) }}
-            </div>
-          </div>
-        </div>
-      </el-col>
-
-      <el-col :xs="24" :sm="12" :lg="6">
-        <div
-          class="kpi-card"
-          role="button"
-          tabindex="0"
-          @click="go({ path: '/admin/logs', query: { status: 'FAIL' } })"
-          @keydown.enter="go({ path: '/admin/logs', query: { status: 'FAIL' } })"
-        >
-          <div class="kpi-icon icon-danger">
-            <el-icon :size="24"><WarningFilled /></el-icon>
-          </div>
-          <div class="kpi-body">
-            <div class="kpi-label">系统异常与回收站</div>
-            <div class="kpi-value text-danger">
-              {{ aiOverview.recent7dFailCount }}
-              <span class="kpi-value-rate">{{ formatPercent(aiOverview.recent7dFailRate) }}%</span>
-            </div>
-            <div class="kpi-sub">
-              近 7 日失败占比 · 回收站待处理 {{ recycleTotal }} 条
-            </div>
-          </div>
-        </div>
-      </el-col>
-    </el-row>
-
-    <!-- 第 2 行：运行状态与快捷操作条 -->
-    <div class="runtime-bar">
-      <div class="runtime-status-group">
-        <div class="runtime-item">
-          <span class="runtime-label">AI 运行模式</span>
-          <el-tag
-            :type="aiOverview.mockEnabled ? 'warning' : 'success'"
-            size="small"
-            effect="light"
-          >
-            {{ aiOverview.mockEnabled ? 'Mock 演示' : 'DeepSeek 实时' }}
-          </el-tag>
-        </div>
-        <div class="runtime-divider"></div>
-        <div class="runtime-item">
-          <span class="runtime-label">生效模型</span>
-          <span class="runtime-value mono-text">{{ aiOverview.effectiveModelName || '-' }}</span>
-        </div>
-        <div class="runtime-divider"></div>
-        <div class="runtime-item">
-          <span class="runtime-label">配置来源</span>
-          <span class="runtime-value">{{ aiOverview.modelSourceLabel || '-' }}</span>
-        </div>
-        <div class="runtime-divider"></div>
-        <div class="runtime-item">
-          <span class="runtime-label">今日 AI 问答</span>
-          <span class="runtime-value highlight-indigo">{{ todayChatCount }} 条</span>
-        </div>
+        <button type="button" class="kpi-item" @click="go({ path: '/admin/logs', query: { status: 'FAIL' } })">
+          <span class="kpi-label">系统异常与回收站</span>
+          <span class="kpi-value" :class="{ 'text-danger': aiOverview.recent7dFailCount > 0 }">
+            {{ aiOverview.recent7dFailCount }}
+          </span>
+        </button>
       </div>
 
       <div class="runtime-actions">
-        <el-button :loading="loading" @click="loadDashboard">
+        <el-button text :loading="loading" @click="loadDashboard">
           <el-icon><Refresh /></el-icon>
           <span>刷新数据</span>
+        </el-button>
+        <el-button text @click="go('/admin/recycle-bin')">
+          <el-icon><Delete /></el-icon>
+          <span>进入回收站</span>
         </el-button>
         <el-button
           type="primary"
@@ -152,22 +55,15 @@
           <el-icon><Download /></el-icon>
           <span>导出全院质控报表 (.xlsx)</span>
         </el-button>
-        <el-badge :value="recycleTotal" :hidden="recycleTotal <= 0" :max="99" class="action-badge">
-          <el-button @click="go('/admin/recycle-bin')">
-            <el-icon><Delete /></el-icon>
-            <span>进入回收站</span>
-          </el-button>
-        </el-badge>
       </div>
-    </div>
+    </section>
 
-    <!-- 第 3 行：3 个 ECharts 治理分析图表 -->
-    <el-row :gutter="16" class="chart-row">
+    <!-- 卡片 1：3 个 ECharts 治理分析图表 -->
+    <el-row class="chart-row">
       <el-col :xs="24" :lg="8">
         <div class="chart-card">
           <div class="chart-header">
-            <span class="chart-title">各科室病历量与质控均分</span>
-            <span class="chart-tip">双轴组合图</span>
+            <span class="chart-title">各科室病历量{{ hasScores ? '与质控均分' : '' }}</span>
           </div>
           <div v-show="hasDeptData" ref="deptChartRef" class="chart-box"></div>
           <div v-if="!hasDeptData" class="chart-empty">
@@ -180,7 +76,6 @@
         <div class="chart-card">
           <div class="chart-header">
             <span class="chart-title">高频质控缺陷 TOP 6</span>
-            <span class="chart-tip">命中 / OPEN 未处置</span>
           </div>
           <div v-show="hasTopIssuesData" ref="issueChartRef" class="chart-box"></div>
           <div v-if="!hasTopIssuesData" class="chart-empty">
@@ -193,7 +88,6 @@
         <div class="chart-card">
           <div class="chart-header">
             <span class="chart-title">近 7 日系统运行趋势</span>
-            <span class="chart-tip">报告 / 问答 / 异常</span>
           </div>
           <div v-show="hasTrendData" ref="trendChartRef" class="chart-box"></div>
           <div v-if="!hasTrendData" class="chart-empty">
@@ -204,13 +98,12 @@
     </el-row>
 
     <!-- 第 4 行：双栏运营明细表 -->
-    <el-row :gutter="16" class="detail-row">
+    <el-row class="detail-row">
       <el-col :xs="24" :lg="12">
         <div class="panel-card">
           <div class="panel-header">
             <div>
               <span class="panel-title">医生在管工作量</span>
-              <span class="panel-tip">（按当前归属统计，含停用医生）</span>
             </div>
             <el-button link type="primary" class="link-indigo" @click="go('/admin/users')">
               用户与交接<el-icon class="el-icon--right"><ArrowRight /></el-icon>
@@ -220,11 +113,10 @@
           <el-table
             :data="doctorWorkload"
             style="width: 100%"
-            stripe
             size="small"
             empty-text="暂无医生工作量数据"
           >
-            <el-table-column label="医生" min-width="115" show-overflow-tooltip>
+            <el-table-column label="医生" min-width="102" show-overflow-tooltip>
               <template #default="{ row }">
                 <div class="doctor-cell">
                   <span class="doctor-name">{{ row.realName || row.username || '-' }}</span>
@@ -234,29 +126,29 @@
                 </div>
               </template>
             </el-table-column>
-            <el-table-column prop="department" label="科室" min-width="100" show-overflow-tooltip>
+            <el-table-column prop="department" label="科室" min-width="96" show-overflow-tooltip>
               <template #default="{ row }">{{ row.department || '-' }}</template>
             </el-table-column>
-            <el-table-column label="状态" width="70" align="center">
+            <el-table-column label="状态" width="62" align="center">
               <template #default="{ row }">
-                <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small" effect="light">
+                <span :class="row.status === 1 ? 'status-on' : 'status-off'">
                   {{ row.status === 1 ? '启用' : '停用' }}
-                </el-tag>
+                </span>
               </template>
             </el-table-column>
-            <el-table-column prop="patientCount" label="患者" width="58" align="right">
+            <el-table-column prop="patientCount" label="患者" width="52" align="right">
               <template #default="{ row }">{{ row.patientCount ?? 0 }}</template>
             </el-table-column>
-            <el-table-column prop="recordCount" label="病历" width="58" align="right">
+            <el-table-column prop="recordCount" label="病历" width="52" align="right">
               <template #default="{ row }">{{ row.recordCount ?? 0 }}</template>
             </el-table-column>
-            <el-table-column prop="reviewedCount" label="已归档" width="66" align="right">
+            <el-table-column prop="reviewedCount" label="归档" width="52" align="right">
               <template #default="{ row }">{{ row.reviewedCount ?? 0 }}</template>
             </el-table-column>
-            <el-table-column label="归档率" width="72" align="right">
-              <template #default="{ row }">{{ formatPercent(row.archiveRate) }}%</template>
+            <el-table-column label="归档率" width="68" align="right">
+              <template #default="{ row }">{{ row.recordCount > 0 ? formatPercent(row.archiveRate) : '—' }}</template>
             </el-table-column>
-            <el-table-column label="均分" width="64" align="right">
+            <el-table-column label="均分" width="60" align="right">
               <template #default="{ row }">{{ formatScore(row.avgQcScore) }}</template>
             </el-table-column>
           </el-table>
@@ -268,7 +160,6 @@
           <div class="panel-header">
             <div>
               <span class="panel-title">最新系统异常日志速览</span>
-              <span class="panel-tip">（前 8 条 FAIL 记录）</span>
             </div>
             <el-button
               link
@@ -283,7 +174,6 @@
           <el-table
             :data="recentFailLogs"
             style="width: 100%"
-            stripe
             size="small"
             empty-text="近期无系统异常日志，运行良好"
           >
@@ -301,7 +191,7 @@
             <el-table-column prop="username" label="操作人" width="84" show-overflow-tooltip>
               <template #default="{ row }">{{ row.username || '-' }}</template>
             </el-table-column>
-            <el-table-column prop="module" label="模块" width="86" show-overflow-tooltip>
+            <el-table-column prop="module" label="模块" width="76" show-overflow-tooltip>
               <template #default="{ row }">{{ row.module || '-' }}</template>
             </el-table-column>
             <el-table-column prop="requestUri" label="请求 URI" min-width="120" show-overflow-tooltip>
@@ -309,12 +199,12 @@
                 <span class="mono-text">{{ row.requestUri || '-' }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="errorMsg" label="异常摘要" min-width="130" show-overflow-tooltip>
+            <el-table-column prop="errorMsg" label="异常摘要" min-width="112" show-overflow-tooltip>
               <template #default="{ row }">
                 <span class="error-snippet">{{ row.errorMsg || '-' }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="RequestId" width="86" align="center" fixed="right">
+            <el-table-column label="RequestId" width="78" align="center" fixed="right">
               <template #default="{ row }">
                 <el-tooltip
                   v-if="row.requestId"
@@ -339,9 +229,6 @@
         </div>
       </el-col>
     </el-row>
-
-    <div class="dashboard-footnote">
-      平均质控分仅统计未删除病历的当前版本有效报告；导出报表与本页统计口径保持一致。
     </div>
   </div>
 </template>
@@ -382,40 +269,9 @@ const router = useRouter()
 const loading = ref(false)
 const exporting = ref(false)
 
-const defaultSystemOverview = () => ({
-  totalUsers: 0,
-  totalDoctors: 0,
-  activeDoctors: 0,
-  disabledUsers: 0,
-  adminCount: 0,
-  totalPatients: 0,
-  totalRecords: 0,
-  reviewedRecords: 0,
-  pendingReviewRecords: 0,
-  archiveRate: 0,
-  avgQcScore: null,
-  deletedPatients: 0,
-  deletedRecords: 0
-})
-
-const defaultAiOverview = () => ({
-  mockEnabled: false,
-  effectiveModelName: '',
-  modelSourceLabel: '',
-  totalAnalyses: 0,
-  recent7dAnalyses: 0,
-  realAnalysisCount: 0,
-  mockAnalysisCount: 0,
-  avgDurationMs: null,
-  totalChatMessages: 0,
-  recent7dChatMessages: 0,
-  recent7dLogCount: 0,
-  recent7dFailCount: 0,
-  recent7dFailRate: 0
-})
-
-const systemOverview = ref(defaultSystemOverview())
-const aiOverview = ref(defaultAiOverview())
+const loadFailed = ref(false)
+const systemOverview = ref({})
+const aiOverview = ref({})
 const departmentQcStats = ref([])
 const topQcIssues = ref([])
 const dailySystemTrend = ref([])
@@ -437,14 +293,17 @@ const recycleTotal = computed(
 const todayChatCount = computed(() => {
   const list = dailySystemTrend.value
   if (!list.length) {
-    return 0
+    return '—'
   }
-  return Number(list[list.length - 1]?.chatCount || 0)
+  return list[list.length - 1]?.chatCount ?? '—'
 })
 
+const hasScores = computed(() => departmentQcStats.value.some(row => Number.isFinite(row.avgQcScore)))
 const hasDeptData = computed(() => departmentQcStats.value.length > 0)
 const hasTopIssuesData = computed(() => topQcIssues.value.length > 0)
-const hasTrendData = computed(() => dailySystemTrend.value.length > 0)
+const hasTrendData = computed(() => dailySystemTrend.value.some(
+  row => row.analysisCount > 0 || row.chatCount > 0 || row.failLogCount > 0
+))
 
 onMounted(() => {
   window.addEventListener('resize', handleResize)
@@ -478,11 +337,7 @@ function go(target) {
 }
 
 function formatPercent(val) {
-  const num = Number(val)
-  if (!Number.isFinite(num)) {
-    return '0.0'
-  }
-  return num.toFixed(1)
+  return Number.isFinite(val) ? val.toFixed(1) + '%' : '—'
 }
 
 function formatScore(val) {
@@ -528,19 +383,21 @@ async function loadDashboard() {
   loading.value = true
   try {
     const data = await getAdminDashboard()
-    systemOverview.value = { ...defaultSystemOverview(), ...(data?.systemOverview || {}) }
-    aiOverview.value = { ...defaultAiOverview(), ...(data?.aiOverview || {}) }
+    if (!data?.systemOverview || !data?.aiOverview) throw new Error('统计数据缺失')
+    systemOverview.value = data.systemOverview
+    aiOverview.value = data.aiOverview
+    loadFailed.value = false
     departmentQcStats.value = Array.isArray(data?.departmentQcStats) ? data.departmentQcStats : []
     topQcIssues.value = Array.isArray(data?.topQcIssues) ? data.topQcIssues.slice(0, 6) : []
     dailySystemTrend.value = Array.isArray(data?.dailySystemTrend) ? data.dailySystemTrend : []
     doctorWorkload.value = Array.isArray(data?.doctorWorkload) ? data.doctorWorkload : []
     recentFailLogs.value = Array.isArray(data?.recentFailLogs) ? data.recentFailLogs.slice(0, 8) : []
   } catch (e) {
-    // 统一拦截器已提示错误，保留现有安全空态
+    loadFailed.value = true
   } finally {
     loading.value = false
     await nextTick()
-    renderAllCharts()
+    if (!loadFailed.value) renderAllCharts()
   }
 }
 
@@ -595,6 +452,7 @@ function renderDeptChart() {
   deptChart.setOption(
     {
       tooltip: {
+        borderWidth: 0,
         trigger: 'axis',
         axisPointer: { type: 'shadow' },
         formatter: (params) => {
@@ -606,7 +464,7 @@ function renderDeptChart() {
             `<div style="font-weight:600;margin-bottom:4px">${deptLabel}</div>`,
             `<div>病历数：<b>${Number(row.recordCount || 0)}</b> 份</div>`,
             `<div>已归档 / 待复核：${Number(row.reviewedCount || 0)} / ${Number(row.pendingReviewCount || 0)}</div>`,
-            `<div>归档率：${formatPercent(row.archiveRate)}% · 高风险：${Number(row.highRiskCount || 0)}</div>`,
+            `<div>归档率：${formatPercent(row.archiveRate)} · 高风险：${Number(row.highRiskCount || 0)}</div>`,
             `<div>平均质控分：<b>${scoreLabel}</b></div>`
           ].join('')
         }
@@ -628,7 +486,7 @@ function renderDeptChart() {
           color: '#5c6b7f',
           formatter: (val) => truncateLabel(val, 6)
         },
-        axisLine: { lineStyle: { color: '#e2e8f0' } }
+        axisLine: { lineStyle: { color: '#dedede' } }
       },
       yAxis: [
         {
@@ -636,10 +494,11 @@ function renderDeptChart() {
           name: '病历数',
           minInterval: 1,
           nameTextStyle: { color: '#8c9bad', fontSize: 11 },
-          splitLine: { lineStyle: { type: 'dashed', color: '#edf2f7' } }
+          splitLine: { lineStyle: { type: 'dashed', color: '#ededed' } }
         },
         {
           type: 'value',
+          show: hasScores.value,
           name: '均分',
           min: 0,
           max: 100,
@@ -654,10 +513,10 @@ function renderDeptChart() {
           type: 'bar',
           yAxisIndex: 0,
           barMaxWidth: 26,
-          itemStyle: { color: '#4f46e5', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: '#1d6467', borderRadius: [4, 4, 0, 0] },
           data: recordCounts
         },
-        {
+        ...(hasScores.value ? [{
           name: '平均质控分',
           type: 'line',
           yAxisIndex: 1,
@@ -665,10 +524,10 @@ function renderDeptChart() {
           smooth: true,
           symbol: 'circle',
           symbolSize: 6,
-          lineStyle: { width: 2.5, color: '#0d9488' },
-          itemStyle: { color: '#0d9488' },
+          lineStyle: { width: 2.2, color: '#c4a466' },
+          itemStyle: { color: '#c4a466' },
           data: avgScores
-        }
+        }] : [])
       ]
     },
     true
@@ -694,6 +553,7 @@ function renderIssueChart() {
   issueChart.setOption(
     {
       tooltip: {
+        borderWidth: 0,
         trigger: 'axis',
         axisPointer: { type: 'shadow' },
         formatter: (params) => {
@@ -702,10 +562,10 @@ function renderIssueChart() {
           const sourceText = row.issueSource === 'RULE' ? '规则引擎 (RULE)' : row.issueSource === 'AI' ? 'AI 识别 (AI)' : escapeHtml(row.issueSource || '-')
           return [
             `<div style="font-weight:600;margin-bottom:4px">${escapeHtml(row.title || '-')}</div>`,
-            `<div>规则编码：<span style="font-family:monospace">${escapeHtml(row.ruleCode || '-')}</span></div>`,
+            `<div>规则编码：<span style="font-family:var(--font-mono)">${escapeHtml(row.ruleCode || '-')}</span></div>`,
             `<div>来源：${sourceText} · 严重度：<b>${escapeHtml(row.severity || '-')}</b></div>`,
             `<div>总命中：<b>${Number(row.totalCount || 0)}</b> 次</div>`,
-            `<div>未处置 (OPEN)：<b style="color:#cf1322">${Number(row.openCount || 0)}</b> 次</div>`
+            `<div>未处置 (OPEN)：<b style="color:#b83b3b">${Number(row.openCount || 0)}</b> 次</div>`
           ].join('')
         }
       },
@@ -715,32 +575,32 @@ function renderIssueChart() {
         itemHeight: 10,
         textStyle: { fontSize: 12, color: '#5c6b7f' }
       },
-      grid: { left: 108, right: 56, top: 34, bottom: 26 },
+      grid: { left: 138, right: 54, top: 34, bottom: 26 },
       xAxis: {
         type: 'value',
         minInterval: 1,
         max: Math.ceil(maxVal * 1.18),
-        splitLine: { lineStyle: { type: 'dashed', color: '#edf2f7' } },
-        axisLabel: { fontSize: 11, color: '#5c6b7f' }
+        splitLine: { lineStyle: { type: 'dashed', color: '#ededed' } },
+        axisLabel: { fontSize: 11, color: '#5c7278' }
       },
       yAxis: {
         type: 'category',
         data: labels,
-        axisLine: { lineStyle: { color: '#e2e8f0' } },
+        axisLine: { lineStyle: { color: '#dedede' } },
         axisTick: { show: false },
-        axisLabel: { fontSize: 11, color: '#334155' }
+        axisLabel: { fontSize: 11.5, color: '#395057' }
       },
       series: [
         {
           name: '总命中',
           type: 'bar',
-          barMaxWidth: 18,
-          itemStyle: { color: '#c7d2fe', borderRadius: [0, 4, 4, 0] },
+          barMaxWidth: 16,
+          itemStyle: { color: '#d5e6e4', borderRadius: [0, 4, 4, 0] },
           label: {
             show: true,
             position: 'right',
             fontSize: 11,
-            color: '#475569',
+            color: '#4d656d',
             formatter: (p) => {
               const row = list[p.dataIndex] || {}
               return `${Number(row.totalCount || 0)} (${Number(row.openCount || 0)})`
@@ -751,9 +611,9 @@ function renderIssueChart() {
         {
           name: 'OPEN 未处置',
           type: 'bar',
-          barMaxWidth: 18,
+          barMaxWidth: 16,
           barGap: '-100%',
-          itemStyle: { color: '#e11d48', borderRadius: [0, 4, 4, 0] },
+          itemStyle: { color: '#be4c4c', borderRadius: [0, 4, 4, 0] },
           z: 3,
           data: openCounts
         }
@@ -778,6 +638,7 @@ function renderTrendChart() {
   trendChart.setOption(
     {
       tooltip: {
+        borderWidth: 0,
         trigger: 'axis',
         formatter: (params) => {
           const idx = params?.[0]?.dataIndex ?? 0
@@ -801,41 +662,41 @@ function renderTrendChart() {
         boundaryGap: false,
         data: dates,
         axisLabel: { fontSize: 11, color: '#5c6b7f' },
-        axisLine: { lineStyle: { color: '#e2e8f0' } }
+        axisLine: { lineStyle: { color: '#dedede' } }
       },
       yAxis: {
         type: 'value',
         minInterval: 1,
-        splitLine: { lineStyle: { type: 'dashed', color: '#edf2f7' } },
+        splitLine: { lineStyle: { type: 'dashed', color: '#ededed' } },
         axisLabel: { fontSize: 11, color: '#5c6b7f' }
       },
       series: [
         {
           name: '生成报告',
           type: 'line',
-          smooth: true,
+          symbol: 'circle',
           symbolSize: 6,
-          lineStyle: { width: 2.5, color: '#4f46e5' },
-          itemStyle: { color: '#4f46e5' },
-          areaStyle: { color: '#4f46e5', opacity: 0.1 },
+          lineStyle: { width: 2.2, color: '#0d827a' },
+          itemStyle: { color: '#0d827a' },
+          areaStyle: { color: '#0d827a', opacity: 0.1 },
           data: list.map((item) => Number(item.analysisCount || 0))
         },
         {
           name: 'AI 问答',
           type: 'line',
-          smooth: true,
+          symbol: 'circle',
           symbolSize: 6,
-          lineStyle: { width: 2.2, color: '#0891b2' },
-          itemStyle: { color: '#0891b2' },
+          lineStyle: { width: 2, color: '#c4a466' },
+          itemStyle: { color: '#c4a466' },
           data: list.map((item) => Number(item.chatCount || 0))
         },
         {
           name: '失败日志',
           type: 'line',
-          smooth: true,
+          symbol: 'circle',
           symbolSize: 6,
-          lineStyle: { width: 2.2, color: '#cf1322' },
-          itemStyle: { color: '#cf1322' },
+          lineStyle: { width: 2, color: '#be4c4c' },
+          itemStyle: { color: '#be4c4c' },
           data: list.map((item) => Number(item.failLogCount || 0))
         }
       ]
@@ -893,232 +754,126 @@ async function copyRequestId(text) {
 
 .dashboard-title {
   margin: 0;
-  font-size: 19px;
+  font-size: var(--font-lg);
   font-weight: 700;
   color: #161b2e;
 }
 
 .dashboard-subtitle {
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: var(--text-muted);
 }
 
 .stat-period-badge {
-  font-size: 12px;
-  color: #4f46e5;
-  background: #eef2ff;
-  border: 1px solid #c7d2fe;
-  border-radius: 999px;
-  padding: 3px 10px;
+  font-size: var(--font-xs);
+  color: var(--text-secondary, #4d656d);
 }
 
-/* KPI 卡片 */
-.kpi-card {
-  background: #ffffff;
-  border-radius: 10px;
-  border: 1px solid #eef0f6;
-  box-shadow: 0 2px 8px rgba(22, 27, 46, 0.05);
-  padding: 18px 16px;
-  margin-bottom: 14px;
+/* 顶部开放式指标与快捷操作区（无白底框） */
+.overview-strip {
   display: flex;
-  align-items: center;
-  gap: 14px;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px 32px;
+  padding: 6px var(--content-inset) 4px;
+  margin-bottom: 20px;
+}
+
+.kpi-strip {
+  flex: 1 1 620px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  gap: 12px 24px;
+}
+
+.kpi-item {
+  appearance: none;
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+  text-align: left;
   cursor: pointer;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
-}
-
-.kpi-card:hover,
-.kpi-card:focus-visible {
-  transform: translateY(-2px);
-  border-color: #c7d2fe;
-  box-shadow: 0 8px 20px rgba(79, 70, 229, 0.12);
-  outline: none;
-}
-
-.kpi-icon {
-  width: 50px;
-  height: 50px;
-  border-radius: 12px;
+  font-family: inherit;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.icon-indigo {
-  background: #eef2ff;
-  color: #4f46e5;
-}
-
-.icon-teal {
-  background: #f0fdfa;
-  color: #0f766e;
-}
-
-.icon-blue {
-  background: #eff6ff;
-  color: #1d4ed8;
-}
-
-.icon-danger {
-  background: #fff1f0;
-  color: #cf1322;
-}
-
-.kpi-body {
-  min-width: 0;
-  flex: 1;
+.kpi-item:hover .kpi-label {
+  color: var(--primary-color, #0d827a);
 }
 
 .kpi-label {
-  font-size: 13px;
-  color: #5c6b7f;
+  font-size: var(--font-sm);
+  color: var(--text-muted, #82979d);
   font-weight: 500;
+  transition: color 0.15s ease;
+  white-space: nowrap;
 }
 
 .kpi-value {
-  font-size: 28px;
-  font-weight: 700;
-  line-height: 1.25;
-  margin: 3px 0;
+  font-size: var(--font-kpi);
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--text-main, #10242d);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   white-space: nowrap;
+}
+
+.kpi-value.accent-jade {
+  color: var(--primary-color, #0d827a);
 }
 
 .kpi-value-denom {
-  font-size: 18px;
-  font-weight: 600;
-  color: #94a3b8;
+  font-size: var(--font-md);
+  font-weight: 500;
+  color: var(--text-muted, #82979d);
   margin-left: 2px;
 }
 
-.kpi-value-meta {
-  font-size: 12px;
-  font-weight: 500;
-  color: #64748b;
-  margin-left: 6px;
-}
-
-.kpi-value-rate {
-  font-size: 14px;
-  font-weight: 600;
-  color: #e11d48;
-  background: #fff1f2;
-  border-radius: 6px;
-  padding: 1px 6px;
-  margin-left: 6px;
-  vertical-align: middle;
-}
-
-.kpi-sub {
-  font-size: 12px;
-  color: #8c9bad;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.text-indigo {
-  color: #4f46e5;
-}
-
-.text-teal {
-  color: #0f766e;
-}
-
-.text-blue {
-  color: #1d4ed8;
-}
-
 .text-danger {
-  color: #cf1322;
+  color: #b83b3b;
 }
 
 .text-muted {
   color: #94a3b8;
 }
 
-/* 运行状态与快捷操作条 */
-.runtime-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px 16px;
-  background: #ffffff;
-  border: 1px solid #eef0f6;
-  border-left: 4px solid var(--admin-accent, #4f46e5);
-  border-radius: 10px;
-  padding: 12px 18px;
-  margin-bottom: 16px;
-  box-shadow: 0 2px 8px rgba(22, 27, 46, 0.04);
-}
-
-.runtime-status-group {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 14px;
-}
-
-.runtime-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-}
-
-.runtime-label {
-  color: #8c9bad;
-}
-
-.runtime-value {
-  color: #1f2d3d;
-  font-weight: 600;
-}
-
-.highlight-indigo {
-  color: #4f46e5;
-}
-
-.runtime-divider {
-  width: 1px;
-  height: 16px;
-  background: #e2e8f0;
-}
-
 .runtime-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* 全页收敛为 2 张主卡片（图表卡 + 运营明细卡），与工作台一致 */
+.chart-row,
+.detail-row {
+  background: #fff;
+  border-radius: var(--card-radius);
+  margin-bottom: 20px;
+}
+
+.detail-row {
+  margin-bottom: 0;
 }
 
 .btn-indigo {
-  --el-button-bg-color: var(--admin-accent, #4f46e5);
-  --el-button-border-color: var(--admin-accent, #4f46e5);
-  --el-button-hover-bg-color: #6366f1;
-  --el-button-hover-border-color: #6366f1;
-  --el-button-active-bg-color: #4338ca;
-  --el-button-active-border-color: #4338ca;
-}
-
-.action-badge {
-  display: inline-flex;
+  --el-button-bg-color: #0f2c33;
+  --el-button-border-color: transparent;
+  --el-button-hover-bg-color: #17434d;
+  --el-button-hover-border-color: transparent;
+  --el-button-active-bg-color: #0b2228;
+  --el-button-active-border-color: transparent;
 }
 
 /* 图表卡片 */
-.chart-row {
-  margin-bottom: 2px;
-}
-
 .chart-card {
-  background: #ffffff;
-  border: 1px solid #eef0f6;
-  border-radius: 10px;
-  box-shadow: 0 2px 8px rgba(22, 27, 46, 0.05);
-  padding: 16px 16px 12px;
+  padding: 18px var(--content-inset) 12px;
   height: 344px;
-  margin-bottom: 16px;
   display: flex;
   flex-direction: column;
 }
@@ -1131,14 +886,14 @@ async function copyRequestId(text) {
 }
 
 .chart-title {
-  font-size: 15px;
+  font-size: var(--font-md);
   font-weight: 600;
-  color: #161b2e;
+  color: var(--text-main, #10242d);
 }
 
 .chart-tip {
-  font-size: 12px;
-  color: #8c9bad;
+  font-size: var(--font-xs);
+  color: var(--text-muted, #82979d);
 }
 
 .chart-box {
@@ -1156,12 +911,7 @@ async function copyRequestId(text) {
 
 /* 双栏明细表 */
 .panel-card {
-  background: #ffffff;
-  border: 1px solid #eef0f6;
-  border-radius: 10px;
-  box-shadow: 0 2px 8px rgba(22, 27, 46, 0.05);
-  padding: 16px 18px 18px;
-  margin-bottom: 14px;
+  padding: 18px var(--content-inset) 14px;
 }
 
 .panel-header {
@@ -1174,19 +924,30 @@ async function copyRequestId(text) {
 }
 
 .panel-title {
-  font-size: 15px;
+  font-size: var(--font-md);
   font-weight: 600;
-  color: #161b2e;
+  color: var(--text-main, #10242d);
 }
 
 .panel-tip {
-  font-size: 12px;
-  color: #8c9bad;
+  font-size: var(--font-xs);
+  color: var(--text-muted, #82979d);
   margin-left: 4px;
 }
 
 .link-indigo {
-  color: var(--admin-accent, #4f46e5);
+  color: #0d827a;
+}
+
+.status-on {
+  color: #1d7d61;
+  font-size: var(--font-xs);
+  font-weight: 500;
+}
+
+.status-off {
+  color: #82979d;
+  font-size: var(--font-xs);
 }
 
 .doctor-cell {
@@ -1197,39 +958,39 @@ async function copyRequestId(text) {
 
 .doctor-name {
   font-weight: 500;
-  color: #1f2d3d;
+  color: var(--text-main, #10242d);
 }
 
 .doctor-username {
-  font-size: 11px;
-  color: #8c9bad;
-  font-family: Consolas, Monaco, 'Courier New', monospace;
+  font-size: var(--font-xs);
+  color: var(--text-muted, #82979d);
+  font-family: var(--font-mono);
 }
 
 .mono-text {
-  font-family: Consolas, Monaco, 'Courier New', monospace;
-  font-size: 12px;
-  color: #334155;
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+  color: #496068;
 }
 
 .error-snippet {
-  color: #cf1322;
-  font-size: 12px;
+  color: #b83b3b;
+  font-size: var(--font-xs);
 }
 
 .dashboard-footnote {
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: #8c9bad;
   text-align: right;
   padding: 2px 4px 8px;
 }
 
 @media (max-width: 768px) {
-  .runtime-divider {
-    display: none;
+  .kpi-strip {
+    grid-template-columns: repeat(2, minmax(120px, 1fr));
   }
   .kpi-value {
-    font-size: 24px;
+    font-size: var(--font-xl);
   }
 }
 </style>

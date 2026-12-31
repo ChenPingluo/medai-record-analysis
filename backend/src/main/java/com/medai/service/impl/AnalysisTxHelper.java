@@ -242,7 +242,6 @@ public class AnalysisTxHelper {
         report.setStructuredJson(toJson(payload.getStructured()));
         report.setDiagnosisJson(toJson(payload.getDiagnoses()));
         report.setSuggestionsJson(toJson(payload.getSuggestions()));
-        report.setQcSummaryScore(100);
         String rawResp = aiResult.rawResponse();
         report.setRawAiResponse(rawResp != null && rawResp.length() > 60000 ? rawResp.substring(0, 60000) : rawResp);
         report.setDurationMs((int) Math.max(0L, System.currentTimeMillis() - startMillis));
@@ -252,17 +251,19 @@ public class AnalysisTxHelper {
         analysisReportMapper.insert(report);
 
         // 3. 调用跨模块质控公共服务（D 实现 RULE+AI 合并与评分）
-        int score = 100;
+        // 评分字段非空，质控缺失时必须回滚，不能让建表默认值成为本次报告的评分。
+        int score;
         try {
-            QcEvaluateService.QcEvaluateResult qr =
+            QcEvaluateService.QcEvaluateResult result =
                     qcEvaluateService.evaluateAndSave(lockedPatient, ctx.getVersion(), report, payload);
-            if (qr != null) {
-                score = qr.score();
+            if (result == null || result.issues() == null) {
+                throw new IllegalStateException("缺少质控结果");
             }
+            score = Math.max(0, Math.min(100, result.score()));
         } catch (Exception qe) {
-            log.error("质控评估服务执行异常（降级返回默认分）", qe);
+            log.error("质控评估失败，回滚本次报告 recordId={}", recordId, qe);
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "质控评估失败，本次报告未保存，请重试");
         }
-        score = Math.max(0, Math.min(100, score));
         report.setQcSummaryScore(score);
         analysisReportMapper.updateById(report);
 
